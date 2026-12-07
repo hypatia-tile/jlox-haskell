@@ -53,7 +53,7 @@ noise in lockfiles if any.
 | 5 | `4eaadaf` | `refactor(eval): store instances in the unified heap` | C1 — drop `IORef` instances |
 | 6 | `86730dc` | `refactor(front): scan source with a remaining-Text cursor` | C4 |
 | 7 | `0adbd0c` | `refactor!: reorganize library into Syntax Front Eval Driver` | C10 — navigation only |
-| 8 | `49db0b3` | `docs: record rewrite architecture and filled commit tour` | Map + SHAs |
+| 8 | `a9a11d5` | `docs: record rewrite architecture and filled commit tour` | Map + SHAs |
 
 Rebuild after any intermediate checkout:
 
