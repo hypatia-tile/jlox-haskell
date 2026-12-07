@@ -1,0 +1,4 @@
+packages: .
+
+-- Keep dependency solving predictable inside Nix and outside it.
+tests: True

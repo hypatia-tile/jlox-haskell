@@ -1,0 +1,26 @@
+# Cabal / GHC
+dist-newstyle/
+dist/
+cabal.project.local
+*.hi
+*.o
+*.dyn_hi
+*.dyn_o
+*.chi
+*.chs.h
+
+# Nix
+result
+result-*
+.direnv/
+
+# Editors / OS
+.DS_Store
+*~
+.vscode/
+.idea/
+
+# Test temp files
+/tmp/
+/*.tix
+.hpc/

@@ -1,0 +1,95 @@
+cabal-version:      3.0
+name:               jlox
+version:            0.1.0.0
+synopsis:           Tree-walk Lox interpreter (Crafting Interpreters) in Haskell
+description:
+  A Haskell reimplementation of the jlox tree-walk interpreter from
+  Robert Nystrom's Crafting Interpreters. Uses algebraic data types and
+  pattern matching instead of the Java Visitor pattern.
+license:            MIT
+license-file:       LICENSE
+author:             hypatia-tile
+maintainer:         hypatia-tile
+category:           Language
+build-type:         Simple
+extra-doc-files:
+  README.md
+  docs/PLAN.md
+  docs/ONBOARDING.md
+  docs/ARCHITECTURE.md
+  docs/VERIFICATION.md
+  docs/PROBLEMS.md
+extra-source-files:
+  examples/*.lox
+
+common shared
+  default-language:   Haskell2010
+  default-extensions:
+    OverloadedStrings
+  ghc-options:
+    -Wall
+    -Wcompat
+    -Widentities
+    -Wincomplete-record-updates
+    -Wincomplete-uni-patterns
+    -Wmissing-export-lists
+    -Wpartial-fields
+    -Wredundant-constraints
+    -Werror=incomplete-patterns
+    -Wno-type-defaults
+
+  build-depends:
+    , base          >=4.14 && <5
+    , containers    >=0.6  && <0.8
+    , mtl           >=2.2  && <2.4
+    , text          >=1.2  && <2.2
+    , transformers  >=0.5  && <0.7
+
+library
+  import:          shared
+  hs-source-dirs:  src
+  exposed-modules:
+    Lox.Ast
+    Lox.Environment
+    Lox.Error
+    Lox.Interpreter
+    Lox.Parser
+    Lox.Resolver
+    Lox.Run
+    Lox.Scanner
+    Lox.Token
+    Lox.Value
+
+executable jlox
+  import:         shared
+  main-is:        Main.hs
+  hs-source-dirs: app
+  build-depends:
+    , jlox
+    , base
+    , text
+
+  ghc-options:    -threaded -rtsopts -with-rtsopts=-N
+
+test-suite jlox-test
+  import:         shared
+  type:           exitcode-stdio-1.0
+  main-is:        Spec.hs
+  hs-source-dirs: test
+  other-modules:
+    InterpreterSpec
+    ParserSpec
+    Properties
+    ResolverSpec
+    ScannerSpec
+
+  build-depends:
+    , QuickCheck
+    , base
+    , containers
+    , directory
+    , hspec
+    , jlox
+    , text
+
+  ghc-options:    -threaded -rtsopts -with-rtsopts=-N
