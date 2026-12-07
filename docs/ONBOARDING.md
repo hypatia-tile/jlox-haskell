@@ -8,7 +8,10 @@ It gets you from zero to a running Lox interpreter using **Nix**.
 > (annotated tag on `main`). Later branches may optimize structure; that tag
 > stays the readable reference. Compromises are listed in
 > [`docs/meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md).
-
+>
+> **Commit tour:** walk the rewrite one idea at a time via
+> [`docs/LEARNING_PATH.md`](LEARNING_PATH.md) (Conventional Commits, low
+> cognitive-load ordering).
 ## What you are looking at
 
 `jlox` is the tree-walk interpreter from Robert Nystrom’s
@@ -138,7 +141,23 @@ If a type signature looks scary (`ExceptT e (StateT s IO) a`), read it as:
 3. [`docs/VERIFICATION.md`](VERIFICATION.md) — what our “light formal verification” means  
 4. [`docs/PROBLEMS.md`](PROBLEMS.md) — real issues we hit while building  
 5. [`docs/meetings/`](meetings/) — English decision log  
-6. Compromises brainstorm: [`meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md)
+6. Compromises brainstorm: [`meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md)  
+7. Commit tour with SHAs: [`LEARNING_PATH.md`](LEARNING_PATH.md)  
+8. Commit rules skill: [`.cursor/skills/jlox-conventional-commits/SKILL.md`](../.cursor/skills/jlox-conventional-commits/SKILL.md)  
+9. Format + CI skill: [`.cursor/skills/jlox-ormolu-ci/SKILL.md`](../.cursor/skills/jlox-ormolu-ci/SKILL.md)
+
+## Formatting and CI
+
+Haskell is formatted with **ormolu from the flake** (pinned by `flake.lock`):
+
+```bash
+nix develop --command bash scripts/format.sh
+nix develop --command bash scripts/check-format.sh
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the ormolu check and
+`nix flake check` (Hspec/QuickCheck + smoke test) on every PR and push to
+`main`.
 
 ## Getting help from the book
 

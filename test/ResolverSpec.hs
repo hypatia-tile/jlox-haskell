@@ -1,12 +1,10 @@
 module ResolverSpec (spec) where
 
 import Data.Text (pack)
+import Lox.Front.Parser (parse)
+import Lox.Front.Resolver (ResolveResult, resolve)
+import Lox.Front.Scanner (scanTokens)
 import Test.Hspec
-
-import Lox.Error (ResolveError (..))
-import Lox.Parser (parse)
-import Lox.Resolver (ResolveResult, resolve)
-import Lox.Scanner (scanTokens)
 
 spec :: Spec
 spec = do
@@ -36,5 +34,5 @@ pipeline src = do
     Left err -> Left ("parse: " <> show err)
     Right s -> Right s
   case resolve stmts of
-    Left err -> Left (show (resolveMessage err))
+    Left err -> Left (show err)
     Right ok -> Right ok

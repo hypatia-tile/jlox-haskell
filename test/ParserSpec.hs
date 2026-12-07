@@ -1,11 +1,10 @@
 module ParserSpec (spec) where
 
 import Data.Text (pack)
+import Lox.Front.Parser (parse)
+import Lox.Front.Scanner (scanTokens)
+import Lox.Syntax.Stmt (Stmt (..))
 import Test.Hspec
-
-import Lox.Ast (Stmt (..))
-import Lox.Parser (parse)
-import Lox.Scanner (scanTokens)
 
 spec :: Spec
 spec = do

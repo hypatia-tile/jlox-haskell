@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: format + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v16
+
+      - name: Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@v9
+
+      # ormolu comes from the flake-pinned nixpkgs (see flake.lock) — not a floating
+      # GitHub Action binary — so formatting is reproducible across machines/CI.
+      - name: Ormolu format check
+        run: nix develop --command bash scripts/check-format.sh
+
+      # Builds the package (Cabal runs Hspec + QuickCheck) and the executable smoke test.
+      - name: nix flake check
+        run: nix flake check -L

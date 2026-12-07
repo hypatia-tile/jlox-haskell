@@ -14,6 +14,8 @@ description: Documentation, meetings, and PROBLEMS.md journaling for jlox-haskel
 | Problem journal | `docs/PROBLEMS.md` |
 | Meetings | `docs/meetings/NNN-title.md` |
 | Pedagogical snapshot | git tag `beginner-friendly-v0.1.0` |
+| Commit tour | `docs/LEARNING_PATH.md` |
+| Commit message rules | `.cursor/skills/jlox-conventional-commits/SKILL.md` |
 
 ## Rules that worked
 

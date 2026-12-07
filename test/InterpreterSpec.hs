@@ -1,20 +1,15 @@
 module InterpreterSpec (spec) where
 
 import Data.Text (Text)
-import qualified Data.Text.IO as TIO
-import GHC.IO.Handle (hDuplicate, hDuplicateTo)
-import System.Directory (removeFile)
-import System.IO (hClose, openTempFile, stdout)
+import Lox.Driver.Run (RunOutcome (..), runSourceCapturing)
 import Test.Hspec
-
-import Lox.Run (RunOutcome (..), runSource)
 
 spec :: Spec
 spec = do
   it "evaluates arithmetic and print" $ do
     (outcome, out) <- runCapturing "print 1 + 2 * 3;"
     outcome `shouldBe` RunOk
-    out `shouldBe` "7\n"
+    out `shouldBe` ["7"]
 
   it "handles variables and blocks" $ do
     (outcome, out) <-
@@ -26,7 +21,7 @@ spec = do
         \}\n\
         \print a;"
     outcome `shouldBe` RunOk
-    out `shouldBe` "local\nglobal\n"
+    out `shouldBe` ["local", "global"]
 
   it "runs functions and closures" $ do
     (outcome, out) <-
@@ -43,7 +38,7 @@ spec = do
         \counter();\n\
         \counter();"
     outcome `shouldBe` RunOk
-    out `shouldBe` "1\n2\n"
+    out `shouldBe` ["1", "2"]
 
   it "supports classes, this, and inheritance" $ do
     (outcome, out) <-
@@ -62,22 +57,11 @@ spec = do
         \BostonCream().cook();"
     outcome `shouldBe` RunOk
     out
-      `shouldBe` "Fry until golden brown.\nPipe full of custard.\n"
+      `shouldBe` ["Fry until golden brown.", "Pipe full of custard."]
 
   it "reports runtime type errors" $ do
     (outcome, _) <- runCapturing "print true + 1;"
     outcome `shouldBe` RunRuntimeError
 
--- | Run source while capturing stdout.
-runCapturing :: Text -> IO (RunOutcome, Text)
-runCapturing source = do
-  oldOut <- hDuplicate stdout
-  (path, writeHandle) <- openTempFile "/tmp" "jlox-out"
-  hDuplicateTo writeHandle stdout
-  hClose writeHandle
-  outcome <- runSource source
-  hDuplicateTo oldOut stdout
-  hClose oldOut
-  out <- TIO.readFile path
-  removeFile path
-  pure (outcome, out)
+runCapturing :: Text -> IO (RunOutcome, [Text])
+runCapturing = runSourceCapturing

@@ -13,13 +13,17 @@ description: Reproducible Nix flakes + Cabal workflow for jlox-haskell. Use when
 ## Commands
 
 ```bash
-nix develop          # GHC, Cabal, HLS, project deps
+nix develop          # GHC, Cabal, HLS, ormolu, project deps
 cabal build
 cabal test
 cabal run jlox -- examples/hello.lox
+bash scripts/format.sh        # ormolu inplace (flake-pinned)
+bash scripts/check-format.sh  # ormolu --mode check
 nix build
-nix flake check
+nix flake check               # tests + smoke + ormolu
 ```
+
+Format rules: see `jlox-ormolu-ci`. CI: `.github/workflows/ci.yml`.
 
 ## Conventions that saved us time
 

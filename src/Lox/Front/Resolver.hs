@@ -1,13 +1,9 @@
--- | Static resolution pass (Crafting Interpreters Chapters 11–13).
---
--- Walks the AST once before evaluation and records, for each variable
--- use, how many environment frames away the binding lives. The
--- interpreter then uses that distance for O(1)-ish lookups and to make
--- closures capture the right binding.
-module Lox.Resolver
-  ( resolve
-  , ResolveResult (..)
-  ) where
+-- | Static resolution pass (Chapters 11–13).
+module Lox.Front.Resolver
+  ( resolve,
+    ResolveResult (..),
+  )
+where
 
 import Control.Monad (forM_, when)
 import Control.Monad.Except (Except, runExcept, throwError)
@@ -15,15 +11,10 @@ import Control.Monad.State (StateT, execStateT, gets, modify)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
-
-import Lox.Ast
-  ( Expr (..)
-  , ExprId
-  , Stmt (..)
-  , exprId
-  )
 import Lox.Error (ResolveError (..))
-import Lox.Token (Token (..))
+import Lox.Syntax.Expr (Expr (..), ExprId)
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token (Token (..))
 
 data FunctionType
   = FnNone
@@ -38,15 +29,13 @@ data ClassType
   | ClassSubclass
   deriving (Eq, Show)
 
-data ScopeEntry = ScopeEntry
-  { entryDefined :: Bool
-  }
+data ScopeEntry = ScopeEntry {entryDefined :: Bool}
 
 data ResolverState = ResolverState
-  { rsScopes :: [Map Text ScopeEntry]
-  , rsLocals :: Map ExprId Int
-  , rsCurrentFunction :: FunctionType
-  , rsCurrentClass :: ClassType
+  { rsScopes :: [Map Text ScopeEntry],
+    rsLocals :: Map ExprId Int,
+    rsCurrentFunction :: FunctionType,
+    rsCurrentClass :: ClassType
   }
 
 type Resolver a = StateT ResolverState (Except ResolveError) a
@@ -56,30 +45,22 @@ data ResolveResult = ResolveResult
   }
   deriving (Eq, Show)
 
--- | Resolve a whole program. On success, returns the locals map.
 resolve :: [Stmt] -> Either ResolveError ResolveResult
 resolve stmts =
   let initial =
         ResolverState
-          { rsScopes = []
-          , rsLocals = Map.empty
-          , rsCurrentFunction = FnNone
-          , rsCurrentClass = ClassNone
+          { rsScopes = [],
+            rsLocals = Map.empty,
+            rsCurrentFunction = FnNone,
+            rsCurrentClass = ClassNone
           }
    in case runExcept (execStateT (mapM_ resolveStmt stmts) initial) of
         Left err -> Left err
         Right st -> Right (ResolveResult (rsLocals st))
 
-------------------------------------------------------------------------
--- Statements
-------------------------------------------------------------------------
-
 resolveStmt :: Stmt -> Resolver ()
 resolveStmt stmt = case stmt of
-  Block stmts -> do
-    beginScope
-    mapM_ resolveStmt stmts
-    endScope
+  Block stmts -> beginScope >> mapM_ resolveStmt stmts >> endScope
   Class name superclass methods -> resolveClass name superclass methods
   Expression expr -> resolveExpr expr
   Function name params body -> do
@@ -94,8 +75,7 @@ resolveStmt stmt = case stmt of
   Return keyword value -> do
     fn <- gets rsCurrentFunction
     when (fn == FnNone) $
-      throwError
-        (ResolveError keyword "Can't return from top-level code.")
+      throwError (ResolveError keyword "Can't return from top-level code.")
     forM_ value $ \expr -> do
       when (fn == FnInitializer) $
         throwError
@@ -105,11 +85,9 @@ resolveStmt stmt = case stmt of
     declare name
     forM_ initializer resolveExpr
     define name
-  While cond body -> do
-    resolveExpr cond
-    resolveStmt body
+  While cond body -> resolveExpr cond >> resolveStmt body
 
-resolveClass :: Token -> Maybe Expr -> [Stmt] -> Resolver ()
+resolveClass :: Token -> Maybe Expr -> [Method] -> Resolver ()
 resolveClass name superclass methods = do
   enclosingClass <- gets rsCurrentClass
   modify (\s -> s {rsCurrentClass = ClassClass})
@@ -119,7 +97,7 @@ resolveClass name superclass methods = do
   forM_ superclass $ \superExpr -> do
     case superExpr of
       Variable _ superTok ->
-        when (lexeme name == lexeme superTok) $
+        when (tokenLexeme name == tokenLexeme superTok) $
           throwError
             (ResolveError superTok "A class can't inherit from itself.")
       _ -> pure ()
@@ -131,83 +109,59 @@ resolveClass name superclass methods = do
   beginScope
   defineName "this"
 
-  forM_ methods $ \method -> case method of
-    Function methodName params body -> do
-      let ft =
-            if lexeme methodName == "init"
-              then FnInitializer
-              else FnMethod
-      resolveFunctionBody params body ft
-    _ -> pure ()
+  forM_ methods $ \method -> do
+    let ft =
+          if tokenLexeme (methodName method) == "init"
+            then FnInitializer
+            else FnMethod
+    resolveFunctionBody (methodParams method) (methodBody method) ft
 
-  endScope -- this
-
-  forM_ superclass $ \_ -> endScope -- super
-
+  endScope
+  forM_ superclass $ \_ -> endScope
   modify (\s -> s {rsCurrentClass = enclosingClass})
 
-resolveFunctionBody
-  :: [Token] -> [Stmt] -> FunctionType -> Resolver ()
+resolveFunctionBody :: [Token] -> [Stmt] -> FunctionType -> Resolver ()
 resolveFunctionBody params body fnType = do
   enclosing <- gets rsCurrentFunction
   modify (\s -> s {rsCurrentFunction = fnType})
   beginScope
-  forM_ params $ \param -> do
-    declare param
-    define param
+  forM_ params $ \param -> declare param >> define param
   mapM_ resolveStmt body
   endScope
   modify (\s -> s {rsCurrentFunction = enclosing})
 
-------------------------------------------------------------------------
--- Expressions
-------------------------------------------------------------------------
-
 resolveExpr :: Expr -> Resolver ()
 resolveExpr expr = case expr of
-  Assign _ name value -> do
-    resolveExpr value
-    resolveLocal expr name
-  Binary _ _ left _ right -> do
-    resolveExpr left
-    resolveExpr right
-  Call _ callee _ args -> do
-    resolveExpr callee
-    mapM_ resolveExpr args
-  Get _ object _ -> resolveExpr object
-  Grouping _ inner -> resolveExpr inner
-  Literal _ _ -> pure ()
-  Logical _ _ left _ right -> do
-    resolveExpr left
-    resolveExpr right
-  Set _ object _ value -> do
-    resolveExpr value
-    resolveExpr object
-  Super _ keyword method -> do
+  Assign i name value -> resolveExpr value >> resolveLocal i name
+  Binary _ left _ right -> resolveExpr left >> resolveExpr right
+  Call callee _ args -> resolveExpr callee >> mapM_ resolveExpr args
+  Get object _ -> resolveExpr object
+  Grouping inner -> resolveExpr inner
+  Literal _ -> pure ()
+  Logical _ left _ right -> resolveExpr left >> resolveExpr right
+  Set object _ value -> resolveExpr value >> resolveExpr object
+  Super i keyword _method -> do
     cls <- gets rsCurrentClass
     when (cls == ClassNone) $
-      throwError
-        (ResolveError keyword "Can't use 'super' outside of a class.")
+      throwError (ResolveError keyword "Can't use 'super' outside of a class.")
     when (cls /= ClassSubclass) $
       throwError
         ( ResolveError
             keyword
             "Can't use 'super' in a class with no superclass."
         )
-    _ <- pure method
-    resolveLocal expr keyword
-  This _ keyword -> do
+    resolveLocal i keyword
+  This i keyword -> do
     cls <- gets rsCurrentClass
     when (cls == ClassNone) $
-      throwError
-        (ResolveError keyword "Can't use 'this' outside of a class.")
-    resolveLocal expr keyword
-  Unary _ _ _ right -> resolveExpr right
-  Variable _ name -> do
+      throwError (ResolveError keyword "Can't use 'this' outside of a class.")
+    resolveLocal i keyword
+  Unary _ _ right -> resolveExpr right
+  Variable i name -> do
     scopes <- gets rsScopes
     case scopes of
       (scope : _) ->
-        case Map.lookup (lexeme name) scope of
+        case Map.lookup (tokenLexeme name) scope of
           Just entry
             | not (entryDefined entry) ->
                 throwError
@@ -217,11 +171,7 @@ resolveExpr expr = case expr of
                   )
           _ -> pure ()
       [] -> pure ()
-    resolveLocal expr name
-
-------------------------------------------------------------------------
--- Scope helpers
-------------------------------------------------------------------------
+    resolveLocal i name
 
 beginScope :: Resolver ()
 beginScope = modify (\s -> s {rsScopes = Map.empty : rsScopes s})
@@ -238,17 +188,17 @@ declare name = do
   case scopes of
     [] -> pure ()
     (scope : rest) -> do
-      when (Map.member (lexeme name) scope) $
+      when (Map.member (tokenLexeme name) scope) $
         throwError
           ( ResolveError
               name
               "Already a variable with this name in this scope."
           )
-      let scope' = Map.insert (lexeme name) (ScopeEntry False) scope
+      let scope' = Map.insert (tokenLexeme name) (ScopeEntry False) scope
       modify (\s -> s {rsScopes = scope' : rest})
 
 define :: Token -> Resolver ()
-define name = defineName (lexeme name)
+define name = defineName (tokenLexeme name)
 
 defineName :: Text -> Resolver ()
 defineName name = modify $ \s ->
@@ -258,18 +208,14 @@ defineName name = modify $ \s ->
       let scope' = Map.insert name (ScopeEntry True) scope
        in s {rsScopes = scope' : rest}
 
-resolveLocal :: Expr -> Token -> Resolver ()
-resolveLocal expr name = do
+resolveLocal :: ExprId -> Token -> Resolver ()
+resolveLocal eid name = do
   scopes <- gets rsScopes
   go 0 scopes
   where
     go :: Int -> [Map Text ScopeEntry] -> Resolver ()
-    go _ [] = pure () -- global
+    go _ [] = pure ()
     go depth (scope : rest) =
-      if Map.member (lexeme name) scope
-        then
-          modify
-            ( \s ->
-                s {rsLocals = Map.insert (exprId expr) depth (rsLocals s)}
-            )
+      if Map.member (tokenLexeme name) scope
+        then modify (\s -> s {rsLocals = Map.insert eid depth (rsLocals s)})
         else go (depth + 1) rest
