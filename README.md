@@ -7,20 +7,21 @@ This project uses **Nix flakes** for a reproducible GHC/Cabal toolchain,
 idiomatic Haskell ADTs instead of Java’s Visitor pattern, and a mix of
 example tests plus QuickCheck properties as light formal verification.
 
-## Pedagogical baseline
+## Tags
 
-The first complete, comment-heavy implementation lives on `main` history and is
-tagged **[`beginner-friendly-v0.1.0`](https://github.com/hypatia-tile/jlox-haskell/releases/tag/beginner-friendly-v0.1.0)**.
-Check it out when you want the most linear, book-shaped code:
+| Tag | Meaning |
+|---|---|
+| [`beginner-friendly-v0.1.0`](https://github.com/hypatia-tile/jlox-haskell/releases/tag/beginner-friendly-v0.1.0) | Pedagogical flat-module baseline |
+| [`v0.2.0`](https://github.com/hypatia-tile/jlox-haskell/releases/tag/v0.2.0) | Learnable rewrite + ormolu/CI |
 
 ```bash
-git checkout beginner-friendly-v0.1.0
+git checkout beginner-friendly-v0.1.0   # book-shaped code
+git checkout v0.2.0                     # current layout + CI
 ```
 
-Trade-offs of that baseline (and rewrite goals) are brainstormed in
+Trade-offs of the baseline are in
 [docs/meetings/004-compromises-brainstorm.md](docs/meetings/004-compromises-brainstorm.md).
-
-To learn the rewrite **one commit at a time**, follow
+Walk the rewrite **one commit at a time** via
 [docs/LEARNING_PATH.md](docs/LEARNING_PATH.md).
 
 ## Quick start
