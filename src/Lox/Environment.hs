@@ -1,11 +1,4 @@
--- | Lexical environments as maps from names to store locations.
---
--- We deliberately separate /bindings/ (this module) from /values/
--- ('Lox.Value'). That keeps the module graph acyclic and makes the
--- store-passing interpreter easier to explain to newcomers:
---
---   * An 'Env' answers “where does this name live?”
---   * A 'Store' (owned by the interpreter) answers “what is there?”
+-- | Lexical environments: name → store location.
 module Lox.Environment
   ( Loc (..)
   , Env (..)
@@ -14,6 +7,9 @@ module Lox.Environment
   , define
   , getLoc
   , assignLoc
+  , ancestor
+  , globalEnv
+  , locateAt
   ) where
 
 import Data.Map.Strict (Map)
@@ -21,13 +17,11 @@ import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 
 import Lox.Error (RuntimeError (..))
-import Lox.Token (Token (..))
+import Lox.Token (Token (..), TokenType (Identifier))
 
--- | Address of a mutable binding in the interpreter store.
 newtype Loc = Loc Int
   deriving (Eq, Ord, Show)
 
--- | One environment frame with an optional enclosing frame.
 data Env = Env
   { envSlots :: Map Text Loc
   , envEnclosing :: Maybe Env
@@ -37,16 +31,13 @@ data Env = Env
 emptyEnv :: Env
 emptyEnv = Env Map.empty Nothing
 
--- | Create a nested block/function scope.
 childEnv :: Env -> Env
 childEnv parent = Env Map.empty (Just parent)
 
--- | Bind @name@ to @loc@ in the /current/ frame (shadowing is allowed).
 define :: Text -> Loc -> Env -> Env
 define name loc env =
   env {envSlots = Map.insert name loc (envSlots env)}
 
--- | Look up a variable location, walking enclosing frames.
 getLoc :: Token -> Env -> Either RuntimeError Loc
 getLoc name env =
   case Map.lookup (lexeme name) (envSlots env) of
@@ -61,6 +52,28 @@ getLoc name env =
                 ("Undefined variable '" <> lexeme name <> "'.")
             )
 
--- | Resolve an assignment target; must already be defined somewhere.
 assignLoc :: Token -> Env -> Either RuntimeError Loc
 assignLoc = getLoc
+
+ancestor :: Int -> Env -> Env
+ancestor 0 env = env
+ancestor n env = case envEnclosing env of
+  Just parent -> ancestor (n - 1) parent
+  Nothing -> env
+
+globalEnv :: Env -> Env
+globalEnv env = case envEnclosing env of
+  Nothing -> env
+  Just parent -> globalEnv parent
+
+locateAt :: Int -> Text -> Env -> Either RuntimeError Loc
+locateAt depth name env =
+  let frame = ancestor depth env
+   in case Map.lookup name (envSlots frame) of
+        Just loc -> Right loc
+        Nothing ->
+          Left
+            ( RuntimeError
+                (Token Identifier name Nothing 0)
+                ("Undefined variable '" <> name <> "'.")
+            )

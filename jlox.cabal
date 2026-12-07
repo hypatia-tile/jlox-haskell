@@ -58,6 +58,7 @@ library
     Lox.Resolver
     Lox.Run
     Lox.Scanner
+    Lox.Store
     Lox.Token
     Lox.Value
 
