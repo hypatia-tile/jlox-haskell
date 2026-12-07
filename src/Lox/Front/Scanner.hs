@@ -1,18 +1,18 @@
 -- | Scanner using a remaining-'Text' cursor (compromise C4).
 module Lox.Front.Scanner
-  ( scanTokens
-  ) where
+  ( scanTokens,
+  )
+where
 
 import Data.Char (isAlpha, isAlphaNum, isDigit)
 import Data.Text (Text)
 import qualified Data.Text as T
-
 import Lox.Error (ScanError (..))
 import Lox.Syntax.Token
-  ( Literal (..)
-  , Token (..)
-  , TokenType (..)
-  , keyword
+  ( Literal (..),
+    Token (..),
+    TokenType (..),
+    keyword,
   )
 
 -- | Scan an entire source string into tokens, always appending 'TokEof'.
@@ -30,10 +30,10 @@ scanTokens source =
             Right (Nothing, rest', line') -> go rest' line' toks errs
             Right (Just tok, rest', line') -> go rest' line' (tok : toks) errs
 
-    step
-      :: Text
-      -> Int
-      -> Either (ScanError, Text, Int) (Maybe Token, Text, Int)
+    step ::
+      Text ->
+      Int ->
+      Either (ScanError, Text, Int) (Maybe Token, Text, Int)
     step rest lineNo =
       let (c, more) = case T.uncons rest of
             Just p -> p
@@ -80,21 +80,21 @@ scanTokens source =
       let lexemeTxt = T.take 1 rest
        in Right (Just (Token ty lexemeTxt Nothing lineNo), T.drop 1 rest, lineNo)
 
-    two
-      :: Text
-      -> Int
-      -> TokenType
-      -> TokenType
-      -> Either a (Maybe Token, Text, Int)
+    two ::
+      Text ->
+      Int ->
+      TokenType ->
+      TokenType ->
+      Either a (Maybe Token, Text, Int)
     two rest lineNo single double =
       let more = T.drop 1 rest
        in if startsWith '=' more
             then
               let lexemeTxt = T.take 2 rest
                in Right
-                    ( Just (Token double lexemeTxt Nothing lineNo)
-                    , T.drop 2 rest
-                    , lineNo
+                    ( Just (Token double lexemeTxt Nothing lineNo),
+                      T.drop 2 rest,
+                      lineNo
                     )
             else one single rest lineNo
 

@@ -1,31 +1,31 @@
 -- | High-level driver: source → scan → parse → resolve → interpret.
 module Lox.Driver.Run
-  ( runSource
-  , runSourceCapturing
-  , RunOutcome (..)
-  ) where
+  ( runSource,
+    runSourceCapturing,
+    RunOutcome (..),
+  )
+where
 
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 import qualified Data.Text.IO as TIO
-import System.IO (stderr)
-
 import Lox.Error
-  ( formatParseError
-  , formatResolveError
-  , formatRuntimeError
-  , formatScanError
+  ( formatParseError,
+    formatResolveError,
+    formatRuntimeError,
+    formatScanError,
   )
 import Lox.Eval.Interpreter
-  ( InterpreterResult (..)
-  , interpret
-  , interpretCapturing
+  ( InterpreterResult (..),
+    interpret,
+    interpretCapturing,
   )
 import Lox.Front.Parser (parse)
 import Lox.Front.Resolver (ResolveResult (..), resolve)
 import Lox.Front.Scanner (scanTokens)
 import Lox.Syntax.Expr (ExprId)
 import Lox.Syntax.Stmt (Stmt)
+import System.IO (stderr)
 
 data RunOutcome
   = RunOk

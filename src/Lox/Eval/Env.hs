@@ -1,21 +1,21 @@
 -- | Lexical environments: name → store location.
 module Lox.Eval.Env
-  ( Loc (..)
-  , Env (..)
-  , emptyEnv
-  , childEnv
-  , define
-  , getLoc
-  , assignLoc
-  , ancestor
-  , globalEnv
-  , locateAt
-  ) where
+  ( Loc (..),
+    Env (..),
+    emptyEnv,
+    childEnv,
+    define,
+    getLoc,
+    assignLoc,
+    ancestor,
+    globalEnv,
+    locateAt,
+  )
+where
 
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
-
 import Lox.Error (RuntimeError (..))
 import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
@@ -23,8 +23,8 @@ newtype Loc = Loc Int
   deriving (Eq, Ord, Show)
 
 data Env = Env
-  { envSlots :: Map Text Loc
-  , envEnclosing :: Maybe Env
+  { envSlots :: Map Text Loc,
+    envEnclosing :: Maybe Env
   }
   deriving (Eq, Show)
 

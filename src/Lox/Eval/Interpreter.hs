@@ -1,9 +1,10 @@
 -- | Tree-walk interpreter with injected 'Host' and unified store.
 module Lox.Eval.Interpreter
-  ( interpret
-  , interpretCapturing
-  , InterpreterResult (..)
-  ) where
+  ( interpret,
+    interpretCapturing,
+    InterpreterResult (..),
+  )
+where
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, when)
@@ -16,53 +17,52 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 import qualified Data.Text as T
-
 import Lox.Error (RuntimeError (..))
 import Lox.Eval.Env
-  ( Env (..)
-  , Loc (..)
-  , assignLoc
-  , childEnv
-  , define
-  , emptyEnv
-  , getLoc
-  , globalEnv
-  , locateAt
+  ( Env (..),
+    Loc (..),
+    assignLoc,
+    childEnv,
+    define,
+    emptyEnv,
+    getLoc,
+    globalEnv,
+    locateAt,
   )
 import Lox.Eval.Host (Host (..), capturingHost, defaultHost)
 import Lox.Eval.Store
-  ( HeapCell (..)
-  , InstanceRecord (..)
-  , Store (..)
-  , allocCell
-  , emptyStore
-  , readCell
-  , writeCell
+  ( HeapCell (..),
+    InstanceRecord (..),
+    Store (..),
+    allocCell,
+    emptyStore,
+    readCell,
+    writeCell,
   )
 import Lox.Eval.Value
-  ( LoxClass (..)
-  , LoxFunction (..)
-  , NativeFn (..)
-  , Value (..)
-  , isTruthy
-  , stringify
-  , valuesEqual
+  ( LoxClass (..),
+    LoxFunction (..),
+    NativeFn (..),
+    Value (..),
+    isTruthy,
+    stringify,
+    valuesEqual,
   )
 import Lox.Syntax.Expr
-  ( BinaryOp (..)
-  , Expr (..)
-  , ExprId
-  , LiteralValue (..)
-  , LogicalOp (..)
-  , UnaryOp (..)
-  , resolvableId
+  ( BinaryOp (..),
+    Expr (..),
+    ExprId,
+    LiteralValue (..),
+    LogicalOp (..),
+    UnaryOp (..),
+    resolvableId,
   )
 import Lox.Syntax.Stmt (Method (..), Stmt (..))
 import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
 data InterpState = InterpState
-  { stStore :: Store
-  , stLocals :: Map ExprId Int
+  { stStore :: Store,
+    stLocals :: Map ExprId Int
   }
 
 data InterpException
@@ -122,8 +122,8 @@ interpretCapturing locals stmts = do
   linesOut <- readIORef buf
   pure (result, linesOut)
 
-runWithHost
-  :: Host -> Map ExprId Int -> [Stmt] -> IO (InterpreterResult, InterpState)
+runWithHost ::
+  Host -> Map ExprId Int -> [Stmt] -> IO (InterpreterResult, InterpState)
 runWithHost host locals stmts = do
   let initial = InterpState emptyStore locals
   (result, st) <-
@@ -147,9 +147,9 @@ installNatives env = do
       ( CellVal
           ( VNative
               NativeFn
-                { nativeArity = 0
-                , nativeName = "clock"
-                , nativeCall = \_ -> VNumber <$> hostClock host
+                { nativeArity = 0,
+                  nativeName = "clock",
+                  nativeCall = \_ -> VNumber <$> hostClock host
                 }
           )
       )
@@ -184,11 +184,11 @@ execute env stmt = case stmt of
     let env' = define (tokenLexeme name) loc env
         fun =
           LoxFunction
-            { funName = name
-            , funParams = params
-            , funBody = body
-            , funClosure = env'
-            , funIsInitializer = False
+            { funName = name,
+              funParams = params,
+              funBody = body,
+              funClosure = env',
+              funIsInitializer = False
             }
     writeVal loc (VFun fun)
     pure env'
@@ -222,22 +222,22 @@ defineClass env name superclassExpr methods = do
 
   let methodMap =
         Map.fromList
-          [ ( tokenLexeme (methodName m)
-            , LoxFunction
-                { funName = methodName m
-                , funParams = methodParams m
-                , funBody = methodBody m
-                , funClosure = methodClosure
-                , funIsInitializer = tokenLexeme (methodName m) == "init"
+          [ ( tokenLexeme (methodName m),
+              LoxFunction
+                { funName = methodName m,
+                  funParams = methodParams m,
+                  funBody = methodBody m,
+                  funClosure = methodClosure,
+                  funIsInitializer = tokenLexeme (methodName m) == "init"
                 }
             )
-          | m <- methods
+            | m <- methods
           ]
       klass =
         LoxClass
-          { className = name
-          , classSuper = superClass
-          , classMethods = methodMap
+          { className = name,
+            classSuper = superClass,
+            classMethods = methodMap
           }
   writeVal classLoc (VClass klass)
   pure envAfterName
@@ -368,8 +368,8 @@ callClass paren klass args = do
     alloc
       ( CellInst
           InstanceRecord
-            { irClass = klass
-            , irFields = Map.empty
+            { irClass = klass,
+              irFields = Map.empty
             }
       )
   case findMethod (Just klass) "init" of

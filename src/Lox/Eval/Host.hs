@@ -1,9 +1,10 @@
 -- | Injected host effects so tests need not capture stdout (compromise C5).
 module Lox.Eval.Host
-  ( Host (..)
-  , defaultHost
-  , capturingHost
-  ) where
+  ( Host (..),
+    defaultHost,
+    capturingHost,
+  )
+where
 
 import Data.IORef (IORef, modifyIORef')
 import Data.Text (Text)
@@ -12,15 +13,15 @@ import System.CPUTime (getCPUTime)
 
 -- | Capabilities the interpreter needs from the outside world.
 data Host = Host
-  { hostPrint :: Text -> IO ()
-  , hostClock :: IO Double
+  { hostPrint :: Text -> IO (),
+    hostClock :: IO Double
   }
 
 defaultHost :: Host
 defaultHost =
   Host
-    { hostPrint = TIO.putStrLn
-    , hostClock = do
+    { hostPrint = TIO.putStrLn,
+      hostClock = do
         picoseconds <- getCPUTime
         pure (fromIntegral picoseconds / 1e12)
     }

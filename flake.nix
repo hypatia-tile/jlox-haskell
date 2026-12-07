@@ -24,6 +24,7 @@
           ormolu
           nixpkgs-fmt
         ];
+
       in
       {
         packages = {
@@ -36,7 +37,8 @@
           program = "${jlox}/bin/jlox";
         };
 
-        # `nix flake check` builds the package (including its test suite via Cabal).
+        # `nix flake check` builds the package (Cabal test suite), smokes the
+        # binary, and verifies ormolu formatting against the pinned tool.
         checks = {
           jlox = jlox;
           jlox-smoke = pkgs.runCommand "jlox-smoke"
@@ -54,6 +56,23 @@
               grep -qx 'ok' out.txt
               touch $out
             '';
+          ormolu = pkgs.runCommand "ormolu-check"
+            {
+              nativeBuildInputs = [ pkgs.ormolu pkgs.findutils ];
+              src = self;
+            }
+            ''
+              # Use the flake source (Git-tracked files). Inline ormolu so the
+              # check does not depend on scripts/ being present in odd checkouts.
+              cp -r "$src" ./tree
+              chmod -R u+w ./tree
+              cd tree
+              mapfile -t files < <(find app src test -type f -name '*.hs' | sort)
+              echo "ormolu --mode check (''${#files[@]} files)"
+              ormolu --version
+              ormolu --mode check --color never "''${files[@]}"
+              touch $out
+            '';
         };
 
         devShells.default = pkgs.mkShell {
@@ -64,10 +83,12 @@
           ];
           shellHook = ''
             echo "jlox-haskell Nix shell"
-            echo "  cabal build        # build the interpreter"
-            echo "  cabal run jlox     # REPL (no args) or run a .lox file"
-            echo "  cabal test         # Hspec + QuickCheck"
-            echo "  nix build          # produce ./result/bin/jlox"
+            echo "  cabal build                        # build the interpreter"
+            echo "  cabal run jlox                     # REPL (no args) or run a .lox file"
+            echo "  cabal test                         # Hspec + QuickCheck"
+            echo "  bash scripts/format.sh             # ormolu inplace (flake-pinned)"
+            echo "  bash scripts/check-format.sh       # ormolu --mode check"
+            echo "  nix build / nix flake check        # package, smoke, ormolu"
           '';
         };
       });

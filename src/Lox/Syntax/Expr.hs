@@ -1,16 +1,16 @@
 -- | Expression AST. Only resolvable nodes carry 'ExprId' (compromise C3).
 module Lox.Syntax.Expr
-  ( ExprId (..)
-  , Expr (..)
-  , LiteralValue (..)
-  , BinaryOp (..)
-  , UnaryOp (..)
-  , LogicalOp (..)
-  , resolvableId
-  ) where
+  ( ExprId (..),
+    Expr (..),
+    LiteralValue (..),
+    BinaryOp (..),
+    UnaryOp (..),
+    LogicalOp (..),
+    resolvableId,
+  )
+where
 
 import Data.Text (Text)
-
 import Lox.Syntax.Token (Token)
 
 newtype ExprId = ExprId Int
@@ -42,9 +42,16 @@ data UnaryOp = UMinus | UNot
   deriving (Eq, Show)
 
 data BinaryOp
-  = BAdd | BSub | BMul | BDiv
-  | BGt | BGe | BLt | BLe
-  | BEq | BNe
+  = BAdd
+  | BSub
+  | BMul
+  | BDiv
+  | BGt
+  | BGe
+  | BLt
+  | BLe
+  | BEq
+  | BNe
   deriving (Eq, Show)
 
 data LogicalOp = LAnd | LOr

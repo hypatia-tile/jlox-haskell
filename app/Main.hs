@@ -2,11 +2,10 @@
 module Main (main) where
 
 import qualified Data.Text.IO as TIO
+import Lox.Driver.Run (RunOutcome (..), runSource)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hFlush, hIsEOF, stdin, stdout)
-
-import Lox.Driver.Run (RunOutcome (..), runSource)
 
 main :: IO ()
 main = do

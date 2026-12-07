@@ -143,7 +143,21 @@ If a type signature looks scary (`ExceptT e (StateT s IO) a`), read it as:
 5. [`docs/meetings/`](meetings/) — English decision log  
 6. Compromises brainstorm: [`meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md)  
 7. Commit tour with SHAs: [`LEARNING_PATH.md`](LEARNING_PATH.md)  
-8. Commit rules skill: [`.cursor/skills/jlox-conventional-commits/SKILL.md`](../.cursor/skills/jlox-conventional-commits/SKILL.md)
+8. Commit rules skill: [`.cursor/skills/jlox-conventional-commits/SKILL.md`](../.cursor/skills/jlox-conventional-commits/SKILL.md)  
+9. Format + CI skill: [`.cursor/skills/jlox-ormolu-ci/SKILL.md`](../.cursor/skills/jlox-ormolu-ci/SKILL.md)
+
+## Formatting and CI
+
+Haskell is formatted with **ormolu from the flake** (pinned by `flake.lock`):
+
+```bash
+nix develop --command bash scripts/format.sh
+nix develop --command bash scripts/check-format.sh
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the ormolu check and
+`nix flake check` (Hspec/QuickCheck + smoke test) on every PR and push to
+`main`.
 
 ## Getting help from the book
 

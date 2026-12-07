@@ -1,11 +1,10 @@
 module ResolverSpec (spec) where
 
 import Data.Text (pack)
-import Test.Hspec
-
 import Lox.Front.Parser (parse)
 import Lox.Front.Resolver (ResolveResult, resolve)
 import Lox.Front.Scanner (scanTokens)
+import Test.Hspec
 
 spec :: Spec
 spec = do

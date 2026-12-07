@@ -3,21 +3,20 @@ module Properties (spec) where
 
 import Data.Text (Text)
 import qualified Data.Text as T
-import Test.Hspec
-import Test.Hspec.QuickCheck (prop)
-import Test.QuickCheck
-
 import Lox.Eval.Env
-  ( Loc (..)
-  , childEnv
-  , define
-  , emptyEnv
-  , getLoc
+  ( Loc (..),
+    childEnv,
+    define,
+    emptyEnv,
+    getLoc,
   )
 import Lox.Eval.Value (Value (..), isTruthy, stringify, valuesEqual)
 import Lox.Front.Scanner (scanTokens)
 import Lox.Syntax.Token (Token (..), TokenType (..), keyword)
 import qualified Lox.Syntax.Token as Tok
+import Test.Hspec
+import Test.Hspec.QuickCheck (prop)
+import Test.QuickCheck
 
 spec :: Spec
 spec = do
@@ -100,22 +99,22 @@ data Kw = Kw Text TokenType deriving (Show)
 instance Arbitrary Kw where
   arbitrary =
     elements
-      [ Kw "and" KwAnd
-      , Kw "class" KwClass
-      , Kw "else" KwElse
-      , Kw "false" KwFalse
-      , Kw "for" KwFor
-      , Kw "fun" KwFun
-      , Kw "if" KwIf
-      , Kw "nil" KwNil
-      , Kw "or" KwOr
-      , Kw "print" KwPrint
-      , Kw "return" KwReturn
-      , Kw "super" KwSuper
-      , Kw "this" KwThis
-      , Kw "true" KwTrue
-      , Kw "var" KwVar
-      , Kw "while" KwWhile
+      [ Kw "and" KwAnd,
+        Kw "class" KwClass,
+        Kw "else" KwElse,
+        Kw "false" KwFalse,
+        Kw "for" KwFor,
+        Kw "fun" KwFun,
+        Kw "if" KwIf,
+        Kw "nil" KwNil,
+        Kw "or" KwOr,
+        Kw "print" KwPrint,
+        Kw "return" KwReturn,
+        Kw "super" KwSuper,
+        Kw "this" KwThis,
+        Kw "true" KwTrue,
+        Kw "var" KwVar,
+        Kw "while" KwWhile
       ]
 
 newtype Integralish = Integralish Double deriving (Show)

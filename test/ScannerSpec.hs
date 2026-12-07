@@ -1,11 +1,10 @@
 module ScannerSpec (spec) where
 
 import Data.Text (Text)
-import Test.Hspec
-
 import Lox.Error (ScanError)
 import Lox.Front.Scanner (scanTokens)
 import Lox.Syntax.Token (Literal (..), Token (..), TokenType (..))
+import Test.Hspec
 
 spec :: Spec
 spec = do

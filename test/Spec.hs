@@ -1,12 +1,11 @@
 module Main (main) where
 
-import Test.Hspec
-
 import qualified InterpreterSpec
 import qualified ParserSpec
 import qualified Properties
 import qualified ResolverSpec
 import qualified ScannerSpec
+import Test.Hspec
 
 main :: IO ()
 main = hspec $ do

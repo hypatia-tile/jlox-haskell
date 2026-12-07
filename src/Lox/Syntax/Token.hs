@@ -1,11 +1,12 @@
 -- | Lexical tokens. Keyword constructors are prefixed with @Kw@ so they
 -- never clash with statement/expression constructors (compromise C2).
 module Lox.Syntax.Token
-  ( TokenType (..)
-  , Token (..)
-  , Literal (..)
-  , keyword
-  ) where
+  ( TokenType (..),
+    Token (..),
+    Literal (..),
+    keyword,
+  )
+where
 
 import Data.Text (Text)
 
@@ -22,8 +23,8 @@ data TokenType
   | Semicolon
   | Slash
   | Star
-    -- One or two character tokens
-  | Bang
+  | -- One or two character tokens
+    Bang
   | BangEqual
   | Equal
   | EqualEqual
@@ -31,12 +32,12 @@ data TokenType
   | GreaterEqual
   | Less
   | LessEqual
-    -- Literals
-  | Identifier
+  | -- Literals
+    Identifier
   | StringLit
   | NumberLit
-    -- Keywords (Kw* avoids AST collisions)
-  | KwAnd
+  | -- Keywords (Kw* avoids AST collisions)
+    KwAnd
   | KwClass
   | KwElse
   | KwFalse
@@ -56,10 +57,10 @@ data TokenType
   deriving (Eq, Ord, Show)
 
 data Token = Token
-  { tokenType :: TokenType
-  , tokenLexeme :: Text
-  , tokenLiteral :: Maybe Literal
-  , tokenLine :: Int
+  { tokenType :: TokenType,
+    tokenLexeme :: Text,
+    tokenLiteral :: Maybe Literal,
+    tokenLine :: Int
   }
   deriving (Eq, Show)
 

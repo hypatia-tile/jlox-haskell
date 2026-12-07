@@ -1,8 +1,9 @@
 -- | Static resolution pass (Chapters 11–13).
 module Lox.Front.Resolver
-  ( resolve
-  , ResolveResult (..)
-  ) where
+  ( resolve,
+    ResolveResult (..),
+  )
+where
 
 import Control.Monad (forM_, when)
 import Control.Monad.Except (Except, runExcept, throwError)
@@ -10,7 +11,6 @@ import Control.Monad.State (StateT, execStateT, gets, modify)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
-
 import Lox.Error (ResolveError (..))
 import Lox.Syntax.Expr (Expr (..), ExprId)
 import Lox.Syntax.Stmt (Method (..), Stmt (..))
@@ -32,10 +32,10 @@ data ClassType
 data ScopeEntry = ScopeEntry {entryDefined :: Bool}
 
 data ResolverState = ResolverState
-  { rsScopes :: [Map Text ScopeEntry]
-  , rsLocals :: Map ExprId Int
-  , rsCurrentFunction :: FunctionType
-  , rsCurrentClass :: ClassType
+  { rsScopes :: [Map Text ScopeEntry],
+    rsLocals :: Map ExprId Int,
+    rsCurrentFunction :: FunctionType,
+    rsCurrentClass :: ClassType
   }
 
 type Resolver a = StateT ResolverState (Except ResolveError) a
@@ -49,10 +49,10 @@ resolve :: [Stmt] -> Either ResolveError ResolveResult
 resolve stmts =
   let initial =
         ResolverState
-          { rsScopes = []
-          , rsLocals = Map.empty
-          , rsCurrentFunction = FnNone
-          , rsCurrentClass = ClassNone
+          { rsScopes = [],
+            rsLocals = Map.empty,
+            rsCurrentFunction = FnNone,
+            rsCurrentClass = ClassNone
           }
    in case runExcept (execStateT (mapM_ resolveStmt stmts) initial) of
         Left err -> Left err

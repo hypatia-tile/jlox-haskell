@@ -1,16 +1,17 @@
 -- | Statement AST, including a dedicated 'Method' type (compromise C6).
 module Lox.Syntax.Stmt
-  ( Stmt (..)
-  , Method (..)
-  ) where
+  ( Stmt (..),
+    Method (..),
+  )
+where
 
 import Lox.Syntax.Expr (Expr)
 import Lox.Syntax.Token (Token)
 
 data Method = Method
-  { methodName :: Token
-  , methodParams :: [Token]
-  , methodBody :: [Stmt]
+  { methodName :: Token,
+    methodParams :: [Token],
+    methodBody :: [Stmt]
   }
   deriving (Eq, Show)
 

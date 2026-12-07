@@ -1,9 +1,8 @@
 module InterpreterSpec (spec) where
 
 import Data.Text (Text)
-import Test.Hspec
-
 import Lox.Driver.Run (RunOutcome (..), runSourceCapturing)
+import Test.Hspec
 
 spec :: Spec
 spec = do

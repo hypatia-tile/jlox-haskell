@@ -1,33 +1,33 @@
 -- | Recursive-descent parser. Stops at EOF like jlox (no consume-Eof).
 module Lox.Front.Parser
-  ( parse
-  ) where
+  ( parse,
+  )
+where
 
 import Control.Monad (when)
 import Control.Monad.Except (Except, runExcept, throwError)
 import Control.Monad.State (StateT, evalStateT, get, gets, modify, put)
 import Data.Text (Text)
-
 import Lox.Error (ParseError (..))
 import Lox.Syntax.Expr
-  ( BinaryOp (..)
-  , Expr (..)
-  , ExprId (..)
-  , LiteralValue (..)
-  , LogicalOp (..)
-  , UnaryOp (..)
+  ( BinaryOp (..),
+    Expr (..),
+    ExprId (..),
+    LiteralValue (..),
+    LogicalOp (..),
+    UnaryOp (..),
   )
 import Lox.Syntax.Stmt (Method (..), Stmt (..))
 import Lox.Syntax.Token
-  ( Literal (..)
-  , Token (..)
-  , TokenType (..)
+  ( Literal (..),
+    Token (..),
+    TokenType (..),
   )
 
 data ParserState = ParserState
-  { psTokens :: [Token]
-  , psCurrent :: Int
-  , psNextId :: Int
+  { psTokens :: [Token],
+    psCurrent :: Int,
+    psNextId :: Int
   }
 
 type Parser a = StateT ParserState (Except ParseError) a
@@ -314,11 +314,11 @@ factor = binaryPred unary [Slash, Star] mapFac
     mapFac Star = BMul
     mapFac _ = error "factor: unreachable"
 
-binaryPred
-  :: Parser Expr
-  -> [TokenType]
-  -> (TokenType -> BinaryOp)
-  -> Parser Expr
+binaryPred ::
+  Parser Expr ->
+  [TokenType] ->
+  (TokenType -> BinaryOp) ->
+  Parser Expr
 binaryPred next ops toOp = do
   left <- next
   go left

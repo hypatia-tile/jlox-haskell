@@ -1,18 +1,18 @@
 -- | Runtime values. Instances are referenced by 'Loc' into the unified store.
 module Lox.Eval.Value
-  ( Value (..)
-  , LoxFunction (..)
-  , LoxClass (..)
-  , NativeFn (..)
-  , isTruthy
-  , valuesEqual
-  , stringify
-  ) where
+  ( Value (..),
+    LoxFunction (..),
+    LoxClass (..),
+    NativeFn (..),
+    isTruthy,
+    valuesEqual,
+    stringify,
+  )
+where
 
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 import qualified Data.Text as T
-
 import Lox.Eval.Env (Env, Loc)
 import Lox.Syntax.Stmt (Stmt)
 import Lox.Syntax.Token (Token (..))
@@ -29,29 +29,29 @@ data Value
   deriving (Show)
 
 data NativeFn = NativeFn
-  { nativeArity :: Int
-  , nativeName :: Text
-  , nativeCall :: [Value] -> IO Value
+  { nativeArity :: Int,
+    nativeName :: Text,
+    nativeCall :: [Value] -> IO Value
   }
 
 instance Show NativeFn where
   show n = "<native fn " <> T.unpack (nativeName n) <> ">"
 
 data LoxFunction = LoxFunction
-  { funName :: Token
-  , funParams :: [Token]
-  , funBody :: [Stmt]
-  , funClosure :: Env
-  , funIsInitializer :: Bool
+  { funName :: Token,
+    funParams :: [Token],
+    funBody :: [Stmt],
+    funClosure :: Env,
+    funIsInitializer :: Bool
   }
 
 instance Show LoxFunction where
   show f = "<fn " <> T.unpack (tokenLexeme (funName f)) <> ">"
 
 data LoxClass = LoxClass
-  { className :: Token
-  , classSuper :: Maybe LoxClass
-  , classMethods :: Map Text LoxFunction
+  { className :: Token,
+    classSuper :: Maybe LoxClass,
+    classMethods :: Map Text LoxFunction
   }
 
 instance Show LoxClass where
