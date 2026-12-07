@@ -52,6 +52,7 @@ library
     Lox.Ast
     Lox.Environment
     Lox.Error
+    Lox.Host
     Lox.Interpreter
     Lox.Parser
     Lox.Resolver
@@ -87,7 +88,6 @@ test-suite jlox-test
     , QuickCheck
     , base
     , containers
-    , directory
     , hspec
     , jlox
     , text

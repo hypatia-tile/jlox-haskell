@@ -2,18 +2,22 @@
 --
 -- Monad stack (order matters!):
 --
--- > ExceptT InterpException (StateT InterpState IO)
+-- > ReaderT Host (ExceptT InterpException (StateT InterpState IO))
 --
 -- Putting 'StateT' /under/ 'ExceptT' means a @return@ exception still
--- keeps store mutations performed inside the function body.
+-- keeps store mutations performed inside the function body. 'Host' is
+-- injected so tests can capture prints without redirecting stdout.
 module Lox.Interpreter
   ( interpret
+  , interpretWithHost
+  , interpretCapturing
   , InterpreterResult (..)
   ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, when)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
+import Control.Monad.Reader (ReaderT (..), ask, runReaderT)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.State (StateT, gets, modify, runStateT)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -23,8 +27,6 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
-import System.CPUTime (getCPUTime)
 
 import Lox.Ast
   ( BinaryOp (..)
@@ -47,6 +49,7 @@ import Lox.Environment
   , getLoc
   )
 import Lox.Error (RuntimeError (..))
+import Lox.Host (Host (..), capturingHost, defaultHost)
 import Lox.Token (Token (..), TokenType (Identifier))
 import Lox.Value
   ( LoxClass (..)
@@ -69,7 +72,7 @@ data InterpException
   = ExRuntime RuntimeError
   | ExReturn Value
 
-type Interp a = ExceptT InterpException (StateT InterpState IO) a
+type Interp a = ReaderT Host (ExceptT InterpException (StateT InterpState IO)) a
 
 -- | Outcome of running a program.
 data InterpreterResult
@@ -77,15 +80,28 @@ data InterpreterResult
   | RuntimeFailure RuntimeError
   deriving (Eq, Show)
 
--- | Execute statements with a precomputed locals map from the resolver.
+-- | Execute statements with the default host (real stdout / clock).
 interpret :: Map ExprId Int -> [Stmt] -> IO InterpreterResult
-interpret locals stmts = do
+interpret = interpretWithHost defaultHost
+
+-- | Execute with an injected 'Host' (tests, embeddings).
+interpretWithHost :: Host -> Map ExprId Int -> [Stmt] -> IO InterpreterResult
+interpretWithHost host locals stmts = do
   let initial = InterpState 0 IntMap.empty locals
-  (result, _) <- runStateT (runExceptT (bootAndRun stmts)) initial
+  (result, _) <-
+    runStateT (runExceptT (runReaderT (bootAndRun stmts) host)) initial
   pure $ case result of
     Left (ExRuntime err) -> RuntimeFailure err
     Left (ExReturn _) -> Ok
     Right () -> Ok
+
+-- | Run and return printed lines without redirecting stdout.
+interpretCapturing :: Map ExprId Int -> [Stmt] -> IO (InterpreterResult, [Text])
+interpretCapturing locals stmts = do
+  buf <- newIORef []
+  result <- interpretWithHost (capturingHost buf) locals stmts
+  printed <- readIORef buf
+  pure (result, printed)
 
 bootAndRun :: [Stmt] -> Interp ()
 bootAndRun stmts = do
@@ -95,15 +111,14 @@ bootAndRun stmts = do
 
 installNatives :: Env -> Interp Env
 installNatives env = do
+  host <- ask
   loc <-
     alloc
       ( VNative
           NativeFn
             { nativeArity = 0
             , nativeName = "clock"
-            , nativeCall = \_ -> do
-                picoseconds <- getCPUTime
-                pure (VNumber (fromIntegral picoseconds / 1e12))
+            , nativeCall = \_ -> VNumber <$> hostClock host
             }
       )
   pure (define "clock" loc env)
@@ -119,7 +134,8 @@ execute env stmt = case stmt of
     pure env
   Print expr -> do
     value <- evaluate env expr
-    liftIO (TIO.putStrLn (stringify value))
+    host <- ask
+    liftIO (hostPrint host (stringify value))
     pure env
   Var name initializer -> do
     value <- case initializer of
