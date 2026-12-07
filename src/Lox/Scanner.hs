@@ -1,8 +1,4 @@
--- | Hand-written scanner (lexer) for Lox source text.
---
--- Follows Chapter 4 of Crafting Interpreters closely, but returns
--- @Either [ScanError] [Token]@ instead of reporting through a global
--- @Lox.error@ flag.
+-- | Scanner using a remaining-'Text' cursor (compromise C4).
 module Lox.Scanner
   ( scanTokens
   ) where
@@ -19,147 +15,124 @@ import Lox.Token
   , keyword
   )
 
--- | Scan an entire source string into tokens, always appending 'Eof'.
--- Accumulates all scan errors (unlike jlox, which keeps going with a flag).
+-- | Scan an entire source string into tokens, always appending 'TokEof'.
 scanTokens :: Text -> Either [ScanError] [Token]
 scanTokens source =
-  let (toks, errs) = go 0 1 [] []
+  let (toks, errs) = go source 1 [] []
    in if null errs then Right (reverse toks) else Left (reverse errs)
   where
-    n = T.length source
-
-    go :: Int -> Int -> [Token] -> [ScanError] -> ([Token], [ScanError])
-    go start lineNo toks errs
-      | start >= n = (Token TokEof "" Nothing lineNo : toks, errs)
+    go :: Text -> Int -> [Token] -> [ScanError] -> ([Token], [ScanError])
+    go rest lineNo toks errs
+      | T.null rest = (Token TokEof "" Nothing lineNo : toks, errs)
       | otherwise =
-          case step start lineNo of
-            Left (err, next, nextLine) ->
-              go next nextLine toks (err : errs)
-            Right (Nothing, next, nextLine) ->
-              -- Whitespace / comment consumed, no token emitted.
-              go next nextLine toks errs
-            Right (Just tok, next, nextLine) ->
-              go next nextLine (tok : toks) errs
+          case step rest lineNo of
+            Left (err, rest', line') -> go rest' line' toks (err : errs)
+            Right (Nothing, rest', line') -> go rest' line' toks errs
+            Right (Just tok, rest', line') -> go rest' line' (tok : toks) errs
 
-    step :: Int -> Int -> Either (ScanError, Int, Int) (Maybe Token, Int, Int)
-    step i lineNo =
-      let c = T.index source i
-          advance1 = (i + 1, lineNo)
+    step
+      :: Text
+      -> Int
+      -> Either (ScanError, Text, Int) (Maybe Token, Text, Int)
+    step rest lineNo =
+      let (c, more) = case T.uncons rest of
+            Just p -> p
+            Nothing -> ('\0', T.empty)
        in case c of
-            '(' -> ok LeftParen i advance1
-            ')' -> ok RightParen i advance1
-            '{' -> ok LeftBrace i advance1
-            '}' -> ok RightBrace i advance1
-            ',' -> ok Comma i advance1
-            '.' -> ok Dot i advance1
-            '-' -> ok Minus i advance1
-            '+' -> ok Plus i advance1
-            ';' -> ok Semicolon i advance1
-            '*' -> ok Star i advance1
-            '!' ->
-              if match i '='
-                then ok BangEqual i (i + 2, lineNo)
-                else ok Bang i advance1
-            '=' ->
-              if match i '='
-                then ok EqualEqual i (i + 2, lineNo)
-                else ok Equal i advance1
-            '<' ->
-              if match i '='
-                then ok LessEqual i (i + 2, lineNo)
-                else ok Less i advance1
-            '>' ->
-              if match i '='
-                then ok GreaterEqual i (i + 2, lineNo)
-                else ok Greater i advance1
+            '(' -> one LeftParen rest lineNo
+            ')' -> one RightParen rest lineNo
+            '{' -> one LeftBrace rest lineNo
+            '}' -> one RightBrace rest lineNo
+            ',' -> one Comma rest lineNo
+            '.' -> one Dot rest lineNo
+            '-' -> one Minus rest lineNo
+            '+' -> one Plus rest lineNo
+            ';' -> one Semicolon rest lineNo
+            '*' -> one Star rest lineNo
+            '!' -> two rest lineNo Bang BangEqual
+            '=' -> two rest lineNo Equal EqualEqual
+            '<' -> two rest lineNo Less LessEqual
+            '>' -> two rest lineNo Greater GreaterEqual
             '/' ->
-              if match i '/'
+              if startsWith '/' more
                 then
-                  -- Line comment: skip until newline or EOF.
-                  let j = skipComment (i + 2)
-                   in Right (Nothing, j, lineNo)
-                else ok Slash i advance1
-            ' ' -> Right (Nothing, i + 1, lineNo)
-            '\r' -> Right (Nothing, i + 1, lineNo)
-            '\t' -> Right (Nothing, i + 1, lineNo)
-            '\n' -> Right (Nothing, i + 1, lineNo + 1)
-            '"' -> scanString i lineNo
+                  let rest' = T.dropWhile (/= '\n') (T.drop 1 more)
+                   in Right (Nothing, rest', lineNo)
+                else one Slash rest lineNo
+            ' ' -> Right (Nothing, more, lineNo)
+            '\r' -> Right (Nothing, more, lineNo)
+            '\t' -> Right (Nothing, more, lineNo)
+            '\n' -> Right (Nothing, more, lineNo + 1)
+            '"' -> scanString rest lineNo
             _
-              | isDigit c -> scanNumber i lineNo
-              | isAlpha c || c == '_' -> scanIdent i lineNo
+              | isDigit c -> scanNumber rest lineNo
+              | isAlpha c || c == '_' -> scanIdent rest lineNo
               | otherwise ->
-                  Left
-                    ( ScanError lineNo "Unexpected character."
-                    , i + 1
+                  Left (ScanError lineNo "Unexpected character.", more, lineNo)
+
+    startsWith :: Char -> Text -> Bool
+    startsWith ch t = case T.uncons t of
+      Just (c, _) -> c == ch
+      Nothing -> False
+
+    one :: TokenType -> Text -> Int -> Either a (Maybe Token, Text, Int)
+    one ty rest lineNo =
+      let lexemeTxt = T.take 1 rest
+       in Right (Just (Token ty lexemeTxt Nothing lineNo), T.drop 1 rest, lineNo)
+
+    two
+      :: Text
+      -> Int
+      -> TokenType
+      -> TokenType
+      -> Either a (Maybe Token, Text, Int)
+    two rest lineNo single double =
+      let more = T.drop 1 rest
+       in if startsWith '=' more
+            then
+              let lexemeTxt = T.take 2 rest
+               in Right
+                    ( Just (Token double lexemeTxt Nothing lineNo)
+                    , T.drop 2 rest
                     , lineNo
                     )
+            else one single rest lineNo
 
-    match :: Int -> Char -> Bool
-    match i expected =
-      let j = i + 1
-       in j < n && T.index source j == expected
+    scanString :: Text -> Int -> Either (ScanError, Text, Int) (Maybe Token, Text, Int)
+    scanString rest line0 =
+      let body = T.drop 1 rest
+          loop t ln
+            | T.null t = Left (ScanError ln "Unterminated string.", T.empty, ln)
+            | otherwise =
+                case T.uncons t of
+                  Just ('"', after) ->
+                    let raw = T.take (T.length body - T.length t) body
+                        lexemeTxt = T.take (T.length raw + 2) rest
+                        tok = Token StringLit lexemeTxt (Just (LitString raw)) ln
+                     in Right (Just tok, after, ln)
+                  Just ('\n', after) -> loop after (ln + 1)
+                  Just (_, after) -> loop after ln
+                  Nothing -> Left (ScanError ln "Unterminated string.", T.empty, ln)
+       in loop body line0
 
-    skipComment :: Int -> Int
-    skipComment j
-      | j >= n = j
-      | T.index source j == '\n' = j
-      | otherwise = skipComment (j + 1)
-
-    -- Data.Text has no 'slice'; take a window with drop+take.
-    slice :: Int -> Int -> Text
-    slice start len = T.take len (T.drop start source)
-
-    ok :: TokenType -> Int -> (Int, Int) -> Either a (Maybe Token, Int, Int)
-    ok ty start (next, nextLine) =
-      let lexemeTxt = slice start (next - start)
-       in Right (Just (Token ty lexemeTxt Nothing nextLine), next, nextLine)
-
-    scanString :: Int -> Int -> Either (ScanError, Int, Int) (Maybe Token, Int, Int)
-    scanString start line0 =
-      let loop j ln
-            | j >= n =
-                Left (ScanError ln "Unterminated string.", n, ln)
-            | T.index source j == '"' =
-                let raw = slice (start + 1) (j - start - 1)
-                    lexemeTxt = slice start (j - start + 1)
-                    tok = Token StringLit lexemeTxt (Just (LitString raw)) ln
-                 in Right (Just tok, j + 1, ln)
-            | T.index source j == '\n' = loop (j + 1) (ln + 1)
-            | otherwise = loop (j + 1) ln
-       in loop (start + 1) line0
-
-    scanNumber :: Int -> Int -> Either a (Maybe Token, Int, Int)
-    scanNumber start line0 =
-      let j1 = consumeDigits (start + 1)
-          j2 =
-            if j1 + 1 < n
-              && T.index source j1 == '.'
-              && isDigit (T.index source (j1 + 1))
-              then consumeDigits (j1 + 1)
-              else j1
-          lexemeTxt = slice start (j2 - start)
+    scanNumber :: Text -> Int -> Either a (Maybe Token, Text, Int)
+    scanNumber rest lineNo =
+      let (digits, afterInt) = T.span isDigit rest
+          (lexemeTxt, after) =
+            case T.uncons afterInt of
+              Just ('.', more)
+                | not (T.null more) && isDigit (T.head more) ->
+                    let (frac, afterFrac) = T.span isDigit more
+                     in (digits <> T.cons '.' frac, afterFrac)
+              _ -> (digits, afterInt)
           value = read (T.unpack lexemeTxt) :: Double
-          tok = Token NumberLit lexemeTxt (Just (LitNumber value)) line0
-       in Right (Just tok, j2, line0)
+          tok = Token NumberLit lexemeTxt (Just (LitNumber value)) lineNo
+       in Right (Just tok, after, lineNo)
 
-    consumeDigits :: Int -> Int
-    consumeDigits j
-      | j < n && isDigit (T.index source j) = consumeDigits (j + 1)
-      | otherwise = j
-
-    scanIdent :: Int -> Int -> Either a (Maybe Token, Int, Int)
-    scanIdent start line0 =
-      let j = consumeIdent (start + 1)
-          lexemeTxt = slice start (j - start)
+    scanIdent :: Text -> Int -> Either a (Maybe Token, Text, Int)
+    scanIdent rest lineNo =
+      let (lexemeTxt, after) =
+            T.span (\ch -> isAlphaNum ch || ch == '_') rest
           ty = maybe Identifier id (keyword lexemeTxt)
-          tok = Token ty lexemeTxt Nothing line0
-       in Right (Just tok, j, line0)
-
-    consumeIdent :: Int -> Int
-    consumeIdent j
-      | j < n =
-          let c = T.index source j
-           in if isAlphaNum c || c == '_'
-                then consumeIdent (j + 1)
-                else j
-      | otherwise = j
+          tok = Token ty lexemeTxt Nothing lineNo
+       in Right (Just tok, after, lineNo)
