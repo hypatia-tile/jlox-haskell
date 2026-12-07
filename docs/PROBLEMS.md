@@ -102,6 +102,25 @@ REPL prints `> ` prompts into stdout.
 **Resolution:** Explicit nested `case` with a shared `Either String` channel in
 tests.
 
+### P-011: Beginner baseline preserved via git tag
+
+**Symptom:** Rewrites risk erasing the most readable tree for newcomers.
+
+**Impact:** Onboarding would point at moving targets.
+
+**Resolution:** Merged pedagogical implementation to `main` and tagged
+`beginner-friendly-v0.1.0`. Compromises brainstormed in meeting 004; rewrite
+continues on a separate branch.
+
+### P-012: Rewrite module moves break old import paths
+
+**Symptom:** Flat `Lox.Scanner` etc. no longer exist after the rewrite layout.
+
+**Impact:** External notes / the beginner tag still use old paths.
+
+**Resolution:** Document both layouts in `ARCHITECTURE.md`; onboarding tells
+readers to follow `Lox.Driver.Run` imports on rewrite branches.
+
 ## Template for new entries
 
 ```

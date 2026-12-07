@@ -1,4 +1,4 @@
--- | Error types shared across the pipeline.
+-- | Shared diagnostic types for the front end and evaluator.
 module Lox.Error
   ( ScanError (..)
   , ParseError (..)
@@ -13,7 +13,7 @@ module Lox.Error
 import Data.Text (Text)
 import qualified Data.Text as T
 
-import Lox.Token (Token (..), TokenType (Eof))
+import Lox.Syntax.Token (Token (..), TokenType (TokEof))
 
 data ScanError = ScanError
   { scanLine :: Int
@@ -45,23 +45,23 @@ formatScanError (ScanError ln msg) =
 
 formatParseError :: ParseError -> Text
 formatParseError (ParseError tok msg) =
-  "[line " <> T.pack (show (line tok)) <> "] Error at "
+  "[line " <> T.pack (show (tokenLine tok)) <> "] Error at "
     <> displayTok tok
     <> ": "
     <> msg
 
 formatRuntimeError :: RuntimeError -> Text
 formatRuntimeError (RuntimeError tok msg) =
-  msg <> "\n[line " <> T.pack (show (line tok)) <> "]"
+  msg <> "\n[line " <> T.pack (show (tokenLine tok)) <> "]"
 
 formatResolveError :: ResolveError -> Text
 formatResolveError (ResolveError tok msg) =
-  "[line " <> T.pack (show (line tok)) <> "] Error at "
+  "[line " <> T.pack (show (tokenLine tok)) <> "] Error at "
     <> displayTok tok
     <> ": "
     <> msg
 
 displayTok :: Token -> Text
 displayTok tok
-  | tokenType tok == Eof = "end"
-  | otherwise = "'" <> lexeme tok <> "'"
+  | tokenType tok == TokEof = "end"
+  | otherwise = "'" <> tokenLexeme tok <> "'"

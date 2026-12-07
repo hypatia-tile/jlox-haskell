@@ -1,42 +1,24 @@
--- | Tree-walk interpreter for Lox.
---
--- Monad stack (order matters!):
---
--- > ExceptT InterpException (StateT InterpState IO)
---
--- Putting 'StateT' /under/ 'ExceptT' means a @return@ exception still
--- keeps store mutations performed inside the function body.
-module Lox.Interpreter
+-- | Tree-walk interpreter with injected 'Host' and unified store.
+module Lox.Eval.Interpreter
   ( interpret
+  , interpretCapturing
   , InterpreterResult (..)
   ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, when)
 import Control.Monad.Except (ExceptT, catchError, runExceptT, throwError)
-import Control.Monad.IO.Class (liftIO)
+import Control.Monad.IO.Class (MonadIO (..), liftIO)
+import Control.Monad.Reader (ReaderT (..), ask, runReaderT)
 import Control.Monad.State (StateT, gets, modify, runStateT)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.IntMap.Strict (IntMap)
-import qualified Data.IntMap.Strict as IntMap
+import Data.IORef (newIORef, readIORef)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 import qualified Data.Text as T
-import qualified Data.Text.IO as TIO
-import System.CPUTime (getCPUTime)
 
-import Lox.Ast
-  ( BinaryOp (..)
-  , Expr (..)
-  , ExprId
-  , LiteralValue (..)
-  , LogicalOp (..)
-  , Stmt (..)
-  , UnaryOp (..)
-  , exprId
-  )
-import Lox.Environment
+import Lox.Error (RuntimeError (..))
+import Lox.Eval.Env
   ( Env (..)
   , Loc (..)
   , assignLoc
@@ -44,24 +26,42 @@ import Lox.Environment
   , define
   , emptyEnv
   , getLoc
+  , globalEnv
+  , locateAt
   )
-import Lox.Error (RuntimeError (..))
-import Lox.Token (Token (..))
-import qualified Lox.Token as Tok
-import Lox.Value
+import Lox.Eval.Host (Host (..), capturingHost, defaultHost)
+import Lox.Eval.Store
+  ( HeapCell (..)
+  , InstanceRecord (..)
+  , Store (..)
+  , allocCell
+  , emptyStore
+  , readCell
+  , writeCell
+  )
+import Lox.Eval.Value
   ( LoxClass (..)
   , LoxFunction (..)
-  , LoxInstance (..)
   , NativeFn (..)
   , Value (..)
   , isTruthy
   , stringify
   , valuesEqual
   )
+import Lox.Syntax.Expr
+  ( BinaryOp (..)
+  , Expr (..)
+  , ExprId
+  , LiteralValue (..)
+  , LogicalOp (..)
+  , UnaryOp (..)
+  , resolvableId
+  )
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
 data InterpState = InterpState
-  { stNextLoc :: Int
-  , stHeap :: IntMap Value
+  { stStore :: Store
   , stLocals :: Map ExprId Int
   }
 
@@ -69,23 +69,69 @@ data InterpException
   = ExRuntime RuntimeError
   | ExReturn Value
 
-type Interp a = ExceptT InterpException (StateT InterpState IO) a
+newtype Interp a = Interp
+  { unInterp :: ReaderT Host (ExceptT InterpException (StateT InterpState IO)) a
+  }
 
--- | Outcome of running a program.
+instance Functor Interp where
+  fmap f (Interp m) = Interp (fmap f m)
+
+instance Applicative Interp where
+  pure a = Interp (pure a)
+  Interp f <*> Interp a = Interp (f <*> a)
+
+instance Monad Interp where
+  Interp m >>= f = Interp (m >>= unInterp . f)
+
+instance MonadIO Interp where
+  liftIO io = Interp (liftIO io)
+
+askHost :: Interp Host
+askHost = Interp ask
+
+liftEx :: ExceptT InterpException (StateT InterpState IO) a -> Interp a
+liftEx = Interp . ReaderT . const
+
+getsI :: (InterpState -> a) -> Interp a
+getsI f = liftEx (gets f)
+
+modifyI :: (InterpState -> InterpState) -> Interp ()
+modifyI f = liftEx (modify f)
+
+throwE :: InterpException -> Interp a
+throwE e = liftEx (throwError e)
+
+catchE :: Interp a -> (InterpException -> Interp a) -> Interp a
+catchE (Interp action) handler = Interp $ ReaderT $ \host ->
+  catchError (runReaderT action host) $ \ex ->
+    runReaderT (unInterp (handler ex)) host
+
 data InterpreterResult
   = Ok
   | RuntimeFailure RuntimeError
   deriving (Eq, Show)
 
--- | Execute statements with a precomputed locals map from the resolver.
 interpret :: Map ExprId Int -> [Stmt] -> IO InterpreterResult
-interpret locals stmts = do
-  let initial = InterpState 0 IntMap.empty locals
-  (result, _) <- runStateT (runExceptT (bootAndRun stmts)) initial
+interpret locals stmts = fst <$> runWithHost defaultHost locals stmts
+
+-- | Run a program and return printed lines (no stdout redirection).
+interpretCapturing :: Map ExprId Int -> [Stmt] -> IO (InterpreterResult, [Text])
+interpretCapturing locals stmts = do
+  buf <- newIORef []
+  (result, _) <- runWithHost (capturingHost buf) locals stmts
+  linesOut <- readIORef buf
+  pure (result, linesOut)
+
+runWithHost
+  :: Host -> Map ExprId Int -> [Stmt] -> IO (InterpreterResult, InterpState)
+runWithHost host locals stmts = do
+  let initial = InterpState emptyStore locals
+  (result, st) <-
+    runStateT (runExceptT (runReaderT (unInterp (bootAndRun stmts)) host)) initial
   pure $ case result of
-    Left (ExRuntime err) -> RuntimeFailure err
-    Left (ExReturn _) -> Ok
-    Right () -> Ok
+    Left (ExRuntime err) -> (RuntimeFailure err, st)
+    Left (ExReturn _) -> (Ok, st)
+    Right () -> (Ok, st)
 
 bootAndRun :: [Stmt] -> Interp ()
 bootAndRun stmts = do
@@ -95,63 +141,47 @@ bootAndRun stmts = do
 
 installNatives :: Env -> Interp Env
 installNatives env = do
+  host <- askHost
   loc <-
     alloc
-      ( VNative
-          NativeFn
-            { nativeArity = 0
-            , nativeName = "clock"
-            , nativeCall = \_ -> do
-                picoseconds <- getCPUTime
-                pure (VNumber (fromIntegral picoseconds / 1e12))
-            }
+      ( CellVal
+          ( VNative
+              NativeFn
+                { nativeArity = 0
+                , nativeName = "clock"
+                , nativeCall = \_ -> VNumber <$> hostClock host
+                }
+          )
       )
   pure (define "clock" loc env)
 
-------------------------------------------------------------------------
--- Statements
-------------------------------------------------------------------------
-
 execute :: Env -> Stmt -> Interp Env
 execute env stmt = case stmt of
-  Expression expr -> do
-    _ <- evaluate env expr
-    pure env
+  Expression expr -> evaluate env expr >> pure env
   Print expr -> do
     value <- evaluate env expr
-    liftIO (TIO.putStrLn (stringify value))
+    host <- askHost
+    liftIO (hostPrint host (stringify value))
     pure env
   Var name initializer -> do
-    value <- case initializer of
-      Nothing -> pure VNil
-      Just expr -> evaluate env expr
-    loc <- alloc value
-    pure (define (lexeme name) loc env)
-  Block stmts -> do
-    _ <- executeBlock stmts (childEnv env)
-    pure env
+    value <- maybe (pure VNil) (evaluate env) initializer
+    loc <- alloc (CellVal value)
+    pure (define (tokenLexeme name) loc env)
+  Block stmts -> executeBlock stmts (childEnv env) >> pure env
   If cond thenBranch elseBranch -> do
     c <- evaluate env cond
     if isTruthy c
-      then do
-        _ <- execute env thenBranch
-        pure env
-      else case elseBranch of
-        Nothing -> pure env
-        Just b -> do
-          _ <- execute env b
-          pure env
+      then execute env thenBranch >> pure env
+      else maybe (pure env) (\b -> execute env b >> pure env) elseBranch
   While cond body -> do
     let loop = do
           c <- evaluate env cond
-          when (isTruthy c) $ do
-            _ <- execute env body
-            loop
+          when (isTruthy c) $ execute env body >> loop
     loop
     pure env
   Function name params body -> do
-    loc <- alloc VNil
-    let env' = define (lexeme name) loc env
+    loc <- alloc (CellVal VNil)
+    let env' = define (tokenLexeme name) loc env
         fun =
           LoxFunction
             { funName = name
@@ -160,21 +190,14 @@ execute env stmt = case stmt of
             , funClosure = env'
             , funIsInitializer = False
             }
-    writeLoc loc (VFun fun)
+    writeVal loc (VFun fun)
     pure env'
   Return _keyword valueExpr -> do
-    value <- case valueExpr of
-      Nothing -> pure VNil
-      Just expr -> evaluate env expr
-    throwError (ExReturn value)
+    value <- maybe (pure VNil) (evaluate env) valueExpr
+    throwE (ExReturn value)
   Class name superclassExpr methods -> defineClass env name superclassExpr methods
 
-defineClass
-  :: Env
-  -> Token
-  -> Maybe Expr
-  -> [Stmt]
-  -> Interp Env
+defineClass :: Env -> Token -> Maybe Expr -> [Method] -> Interp Env
 defineClass env name superclassExpr methods = do
   superClass <- case superclassExpr of
     Nothing -> pure Nothing
@@ -188,19 +211,27 @@ defineClass env name superclassExpr methods = do
                 _ -> name
            in throwRuntime tok "Superclass must be a class."
 
-  classLoc <- alloc VNil
-  let envAfterName = define (lexeme name) classLoc env
+  classLoc <- alloc (CellVal VNil)
+  let envAfterName = define (tokenLexeme name) classLoc env
 
   methodClosure <- case superClass of
     Nothing -> pure envAfterName
     Just klass -> do
-      superLoc <- alloc (VClass klass)
+      superLoc <- alloc (CellVal (VClass klass))
       pure (define "super" superLoc (childEnv envAfterName))
 
   let methodMap =
         Map.fromList
-          [ (lexeme methodName, makeMethod methodClosure methodName params body)
-          | Function methodName params body <- methods
+          [ ( tokenLexeme (methodName m)
+            , LoxFunction
+                { funName = methodName m
+                , funParams = methodParams m
+                , funBody = methodBody m
+                , funClosure = methodClosure
+                , funIsInitializer = tokenLexeme (methodName m) == "init"
+                }
+            )
+          | m <- methods
           ]
       klass =
         LoxClass
@@ -208,38 +239,22 @@ defineClass env name superclassExpr methods = do
           , classSuper = superClass
           , classMethods = methodMap
           }
-  writeLoc classLoc (VClass klass)
+  writeVal classLoc (VClass klass)
   pure envAfterName
-
-makeMethod :: Env -> Token -> [Token] -> [Stmt] -> LoxFunction
-makeMethod closure name params body =
-  LoxFunction
-    { funName = name
-    , funParams = params
-    , funBody = body
-    , funClosure = closure
-    , funIsInitializer = lexeme name == "init"
-    }
 
 executeBlock :: [Stmt] -> Env -> Interp Env
 executeBlock stmts env = foldM execute env stmts
 
-------------------------------------------------------------------------
--- Expressions
-------------------------------------------------------------------------
-
 evaluate :: Env -> Expr -> Interp Value
 evaluate env expr = case expr of
-  Literal _ lit -> pure (literalToValue lit)
-  Grouping _ inner -> evaluate env inner
-  Unary _ op opTok right -> do
-    value <- evaluate env right
-    applyUnary opTok op value
-  Binary _ op leftExpr opTok rightExpr -> do
+  Literal lit -> pure (literalToValue lit)
+  Grouping inner -> evaluate env inner
+  Unary op opTok right -> applyUnary opTok op =<< evaluate env right
+  Binary op leftExpr opTok rightExpr -> do
     left <- evaluate env leftExpr
     right <- evaluate env rightExpr
     applyBinary opTok op left right
-  Logical _ op leftExpr _ rightExpr -> do
+  Logical op leftExpr _ rightExpr -> do
     left <- evaluate env leftExpr
     case op of
       LOr -> if isTruthy left then pure left else evaluate env rightExpr
@@ -252,19 +267,19 @@ evaluate env expr = case expr of
     value <- evaluate env valueExpr
     assignVariable name expr env value
     pure value
-  Call _ calleeExpr paren argsExprs -> do
+  Call calleeExpr paren argsExprs -> do
     callee <- evaluate env calleeExpr
     args <- mapM (evaluate env) argsExprs
     callValue paren callee args
-  Get _ objectExpr name -> do
+  Get objectExpr name -> do
     object <- evaluate env objectExpr
     case object of
-      VInstance ref -> instanceGet ref name
+      VInstanceRef ref -> instanceGet ref name
       _ -> throwRuntime name "Only instances have properties."
-  Set _ objectExpr name valueExpr -> do
+  Set objectExpr name valueExpr -> do
     object <- evaluate env objectExpr
     case object of
-      VInstance ref -> do
+      VInstanceRef ref -> do
         value <- evaluate env valueExpr
         instanceSet ref name value
         pure value
@@ -274,83 +289,49 @@ evaluate env expr = case expr of
 
 evaluateSuper :: Env -> Expr -> Token -> Token -> Interp Value
 evaluateSuper env expr keywordTok methodTok = do
-  locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
+  locals <- getsI stLocals
+  case resolvableId expr >>= (`Map.lookup` locals) of
     Nothing -> throwRuntime keywordTok "Unresolved super expression."
     Just distance -> do
       superVal <- getAt distance "super" env
       thisVal <- getAt (distance - 1) "this" env
       case (superVal, thisVal) of
-        (VClass superClass, VInstance thisRef) ->
-          case findMethod (Just superClass) (lexeme methodTok) of
+        (VClass superClass, VInstanceRef thisRef) ->
+          case findMethod (Just superClass) (tokenLexeme methodTok) of
             Just method -> VFun <$> bindMethod method thisRef
             Nothing ->
               throwRuntime
                 methodTok
-                ("Undefined property '" <> lexeme methodTok <> "'.")
+                ("Undefined property '" <> tokenLexeme methodTok <> "'.")
         _ -> throwRuntime keywordTok "Invalid super resolution."
-
-------------------------------------------------------------------------
--- Variable lookup / assignment with resolver depths
-------------------------------------------------------------------------
 
 lookUpVariable :: Token -> Expr -> Env -> Interp Value
 lookUpVariable name expr env = do
-  locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
-    Just depth -> readAt depth (lexeme name) env
-    Nothing -> readGlobalOrLocal env name
+  locals <- getsI stLocals
+  case resolvableId expr >>= (`Map.lookup` locals) of
+    Just depth -> readAt depth (tokenLexeme name) env
+    Nothing -> do
+      loc <- liftEither (getLoc name (globalEnv env))
+      readVal loc
 
 assignVariable :: Token -> Expr -> Env -> Value -> Interp ()
 assignVariable name expr env value = do
-  locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
+  locals <- getsI stLocals
+  case resolvableId expr >>= (`Map.lookup` locals) of
     Just depth -> do
-      loc <- liftEither (locateAt depth (lexeme name) env)
-      writeLoc loc value
+      loc <- liftEither (locateAt depth (tokenLexeme name) env)
+      writeVal loc value
     Nothing -> do
       loc <- liftEither (assignLoc name (globalEnv env))
-      writeLoc loc value
-
-readGlobalOrLocal :: Env -> Token -> Interp Value
-readGlobalOrLocal env name = do
-  loc <- liftEither (getLoc name (globalEnv env))
-  readLoc loc
+      writeVal loc value
 
 readAt :: Int -> Text -> Env -> Interp Value
 readAt depth name env = do
   loc <- liftEither (locateAt depth name env)
-  readLoc loc
+  readVal loc
 
 getAt :: Int -> Text -> Env -> Interp Value
 getAt = readAt
-
-locateAt :: Int -> Text -> Env -> Either RuntimeError Loc
-locateAt depth name env =
-  let frame = ancestor depth env
-   in case Map.lookup name (envSlots frame) of
-        Just loc -> Right loc
-        Nothing ->
-          Left
-            ( RuntimeError
-                (Token Tok.Identifier name Nothing 0)
-                ("Undefined variable '" <> name <> "'.")
-            )
-
-ancestor :: Int -> Env -> Env
-ancestor 0 env = env
-ancestor n env = case envEnclosing env of
-  Just parent -> ancestor (n - 1) parent
-  Nothing -> env
-
-globalEnv :: Env -> Env
-globalEnv env = case envEnclosing env of
-  Nothing -> env
-  Just parent -> globalEnv parent
-
-------------------------------------------------------------------------
--- Calls
-------------------------------------------------------------------------
 
 callValue :: Token -> Value -> [Value] -> Interp Value
 callValue paren callee args = case callee of
@@ -368,40 +349,41 @@ callFunction fun args = do
   localEnv <- foldM bindParam localEnv0 (zip (funParams fun) args)
   result <-
     (executeBlock (funBody fun) localEnv >> pure VNil)
-      `catchError` (\ex -> case ex of
+      `catchE` \ex -> case ex of
         ExReturn v -> pure v
-        other -> throwError other)
+        other -> throwE other
   if funIsInitializer fun
     then do
       thisLoc <- liftEither (locateAt 0 "this" localEnv)
-      readLoc thisLoc
+      readVal thisLoc
     else pure result
   where
     bindParam e (param, arg) = do
-      loc <- alloc arg
-      pure (define (lexeme param) loc e)
+      loc <- alloc (CellVal arg)
+      pure (define (tokenLexeme param) loc e)
 
 callClass :: Token -> LoxClass -> [Value] -> Interp Value
 callClass paren klass args = do
-  ref <-
-    liftIO $
-      newIORef
-        LoxInstance
-          { instClass = klass
-          , instFields = Map.empty
-          }
+  loc <-
+    alloc
+      ( CellInst
+          InstanceRecord
+            { irClass = klass
+            , irFields = Map.empty
+            }
+      )
   case findMethod (Just klass) "init" of
     Nothing -> do
       checkArity paren 0 (length args)
-      pure (VInstance ref)
+      pure (VInstanceRef loc)
     Just method -> do
-      bound <- bindMethod method ref
+      bound <- bindMethod method loc
       _ <- callFunction bound args
-      pure (VInstance ref)
+      pure (VInstanceRef loc)
 
-bindMethod :: LoxFunction -> IORef LoxInstance -> Interp LoxFunction
+bindMethod :: LoxFunction -> Loc -> Interp LoxFunction
 bindMethod method thisRef = do
-  thisLoc <- alloc (VInstance thisRef)
+  thisLoc <- alloc (CellVal (VInstanceRef thisRef))
   let env = define "this" thisLoc (childEnv (funClosure method))
   pure method {funClosure = env}
 
@@ -411,24 +393,30 @@ findMethod (Just klass) name =
   Map.lookup name (classMethods klass)
     <|> findMethod (classSuper klass) name
 
-instanceGet :: IORef LoxInstance -> Token -> Interp Value
+instanceGet :: Loc -> Token -> Interp Value
 instanceGet ref name = do
-  inst <- liftIO (readIORef ref)
-  case Map.lookup (lexeme name) (instFields inst) of
-    Just value -> pure value
-    Nothing ->
-      case findMethod (Just (instClass inst)) (lexeme name) of
-        Just method -> VFun <$> bindMethod method ref
+  cell <- readCellI ref
+  case cell of
+    CellInst inst ->
+      case Map.lookup (tokenLexeme name) (irFields inst) of
+        Just value -> pure value
         Nothing ->
-          throwRuntime
-            name
-            ("Undefined property '" <> lexeme name <> "'.")
+          case findMethod (Just (irClass inst)) (tokenLexeme name) of
+            Just method -> VFun <$> bindMethod method ref
+            Nothing ->
+              throwRuntime
+                name
+                ("Undefined property '" <> tokenLexeme name <> "'.")
+    _ -> throwRuntime name "Internal error: expected instance cell."
 
-instanceSet :: IORef LoxInstance -> Token -> Value -> Interp ()
+instanceSet :: Loc -> Token -> Value -> Interp ()
 instanceSet ref name value = do
-  inst <- liftIO (readIORef ref)
-  let fields' = Map.insert (lexeme name) value (instFields inst)
-  liftIO (writeIORef ref inst {instFields = fields'})
+  cell <- readCellI ref
+  case cell of
+    CellInst inst ->
+      let fields' = Map.insert (tokenLexeme name) value (irFields inst)
+       in writeCellI ref (CellInst inst {irFields = fields'})
+    _ -> throwRuntime name "Internal error: expected instance cell."
 
 checkArity :: Token -> Int -> Int -> Interp ()
 checkArity tok expected got =
@@ -441,10 +429,6 @@ checkArity tok expected got =
           <> T.pack (show got)
           <> "."
       )
-
-------------------------------------------------------------------------
--- Operators
-------------------------------------------------------------------------
 
 literalToValue :: LiteralValue -> Value
 literalToValue LitNil = VNil
@@ -481,37 +465,40 @@ applyBinary opTok op left right = case op of
       (VNumber a, VNumber b) -> pure (VBool (f a b))
       _ -> throwRuntime opTok "Operands must be numbers."
 
-------------------------------------------------------------------------
--- Store helpers
-------------------------------------------------------------------------
+alloc :: HeapCell -> Interp Loc
+alloc cell = do
+  st <- getsI id
+  let (loc, store') = allocCell cell (stStore st)
+  modifyI (\s -> s {stStore = store'})
+  pure loc
 
-alloc :: Value -> Interp Loc
-alloc value = do
-  n <- gets stNextLoc
-  modify $ \st ->
-    st
-      { stNextLoc = n + 1
-      , stHeap = IntMap.insert n value (stHeap st)
-      }
-  pure (Loc n)
-
-readLoc :: Loc -> Interp Value
-readLoc (Loc n) = do
-  heap <- gets stHeap
-  case IntMap.lookup n heap of
-    Just v -> pure v
+readCellI :: Loc -> Interp HeapCell
+readCellI loc = do
+  store <- getsI stStore
+  case readCell loc store of
+    Just cell -> pure cell
     Nothing ->
       throwRuntime
-        (Token Tok.Identifier "?" Nothing 0)
+        (Token Identifier "?" Nothing 0)
         "Internal error: dangling store location."
 
-writeLoc :: Loc -> Value -> Interp ()
-writeLoc (Loc n) value =
-  modify $ \st -> st {stHeap = IntMap.insert n value (stHeap st)}
+writeCellI :: Loc -> HeapCell -> Interp ()
+writeCellI loc cell =
+  modifyI (\s -> s {stStore = writeCell loc cell (stStore s)})
+
+readVal :: Loc -> Interp Value
+readVal loc = do
+  cell <- readCellI loc
+  case cell of
+    CellVal v -> pure v
+    CellInst _ -> pure (VInstanceRef loc)
+
+writeVal :: Loc -> Value -> Interp ()
+writeVal loc value = writeCellI loc (CellVal value)
 
 throwRuntime :: Token -> Text -> Interp a
-throwRuntime tok msg = throwError (ExRuntime (RuntimeError tok msg))
+throwRuntime tok msg = throwE (ExRuntime (RuntimeError tok msg))
 
 liftEither :: Either RuntimeError a -> Interp a
-liftEither (Left err) = throwError (ExRuntime err)
+liftEither (Left err) = throwE (ExRuntime err)
 liftEither (Right a) = pure a

@@ -1,9 +1,5 @@
--- | Recursive-descent parser for Lox.
---
--- Mirrors Chapters 6 and 8–12 of Crafting Interpreters. Parser state is
--- an explicit record threaded through a State + Except stack rather than
--- a Java class with mutable fields.
-module Lox.Parser
+-- | Recursive-descent parser. Stops at EOF like jlox (no consume-Eof).
+module Lox.Front.Parser
   ( parse
   ) where
 
@@ -12,19 +8,21 @@ import Control.Monad.Except (Except, runExcept, throwError)
 import Control.Monad.State (StateT, evalStateT, get, gets, modify, put)
 import Data.Text (Text)
 
-import Lox.Ast
+import Lox.Error (ParseError (..))
+import Lox.Syntax.Expr
   ( BinaryOp (..)
   , Expr (..)
   , ExprId (..)
   , LiteralValue (..)
   , LogicalOp (..)
-  , Stmt (..)
   , UnaryOp (..)
   )
-import qualified Lox.Ast as Ast
-import Lox.Error (ParseError (..))
-import Lox.Token (Literal (..), Token (..))
-import qualified Lox.Token as Tok
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token
+  ( Literal (..)
+  , Token (..)
+  , TokenType (..)
+  )
 
 data ParserState = ParserState
   { psTokens :: [Token]
@@ -34,13 +32,9 @@ data ParserState = ParserState
 
 type Parser a = StateT ParserState (Except ParseError) a
 
--- | Parse a token stream into a list of statements.
 parse :: [Token] -> Either ParseError [Stmt]
 parse tokens =
-  runExcept (evalStateT parseProgram (ParserState tokens 0 0))
-
-parseProgram :: Parser [Stmt]
-parseProgram = manyDeclarations
+  runExcept (evalStateT manyDeclarations (ParserState tokens 0 0))
 
 manyDeclarations :: Parser [Stmt]
 manyDeclarations = go []
@@ -53,208 +47,202 @@ manyDeclarations = go []
           stmt <- declaration
           go (stmt : acc)
 
-------------------------------------------------------------------------
--- Declarations
-------------------------------------------------------------------------
-
 declaration :: Parser Stmt
 declaration = do
-  matchedClass <- matchOne Tok.Class
+  matchedClass <- matchOne KwClass
   if matchedClass
     then classDeclaration
     else do
-      matchedFun <- matchOne Tok.Fun
+      matchedFun <- matchOne KwFun
       if matchedFun
-        then function "function"
+        then functionDecl
         else do
-          matchedVar <- matchOne Tok.Var
-          if matchedVar
-            then varDeclaration
-            else statement
+          matchedVar <- matchOne KwVar
+          if matchedVar then varDeclaration else statement
 
 classDeclaration :: Parser Stmt
 classDeclaration = do
-  name <- consume Tok.Identifier "Expect class name."
+  name <- consume Identifier "Expect class name."
   superclass <- do
-    hasSuper <- matchOne Tok.Less
+    hasSuper <- matchOne Less
     if hasSuper
       then do
-        superName <- consume Tok.Identifier "Expect superclass name."
+        superName <- consume Identifier "Expect superclass name."
         i <- freshId
         pure (Just (Variable i superName))
       else pure Nothing
-  _ <- consume Tok.LeftBrace "Expect '{' before class body."
+  _ <- consume LeftBrace "Expect '{' before class body."
   methods <- manyMethods
-  _ <- consume Tok.RightBrace "Expect '}' after class body."
-  pure (Ast.Class name superclass methods)
+  _ <- consume RightBrace "Expect '}' after class body."
+  pure (Class name superclass methods)
   where
     manyMethods = go []
       where
         go acc = do
-          closing <- check Tok.RightBrace
+          closing <- check RightBrace
           done <- isAtEnd
           if closing || done
             then pure (reverse acc)
             else do
-              m <- function "method"
+              m <- parseMethod
               go (m : acc)
 
-function :: Text -> Parser Stmt
-function kind = do
-  name <- consume Tok.Identifier ("Expect " <> kind <> " name.")
-  _ <- consume Tok.LeftParen ("Expect '(' after " <> kind <> " name.")
+parseMethod :: Parser Method
+parseMethod = do
+  name <- consume Identifier "Expect method name."
+  _ <- consume LeftParen "Expect '(' after method name."
   params <- parameters
-  _ <- consume Tok.RightParen "Expect ')' after parameters."
-  _ <- consume Tok.LeftBrace ("Expect '{' before " <> kind <> " body.")
+  _ <- consume RightParen "Expect ')' after parameters."
+  _ <- consume LeftBrace "Expect '{' before method body."
+  body <- blockBody
+  pure (Method name params body)
+
+functionDecl :: Parser Stmt
+functionDecl = do
+  name <- consume Identifier "Expect function name."
+  _ <- consume LeftParen "Expect '(' after function name."
+  params <- parameters
+  _ <- consume RightParen "Expect ')' after parameters."
+  _ <- consume LeftBrace "Expect '{' before function body."
   body <- blockBody
   pure (Function name params body)
 
 parameters :: Parser [Token]
 parameters = do
-  empty <- check Tok.RightParen
+  empty <- check RightParen
   if empty
     then pure []
-    else go [] 0
+    else go [] (0 :: Int)
   where
     go acc count = do
       when (count >= 255) $ do
         tok <- peek
         throwError (ParseError tok "Can't have more than 255 parameters.")
-      p <- consume Tok.Identifier "Expect parameter name."
+      p <- consume Identifier "Expect parameter name."
       let acc' = p : acc
-      more <- matchOne Tok.Comma
+      more <- matchOne Comma
       if more then go acc' (count + 1) else pure (reverse acc')
 
 varDeclaration :: Parser Stmt
 varDeclaration = do
-  name <- consume Tok.Identifier "Expect variable name."
+  name <- consume Identifier "Expect variable name."
   initializer <- do
-    hasInit <- matchOne Tok.Equal
+    hasInit <- matchOne Equal
     if hasInit then Just <$> expression else pure Nothing
-  _ <- consume Tok.Semicolon "Expect ';' after variable declaration."
-  pure (Ast.Var name initializer)
-
-------------------------------------------------------------------------
--- Statements
-------------------------------------------------------------------------
+  _ <- consume Semicolon "Expect ';' after variable declaration."
+  pure (Var name initializer)
 
 statement :: Parser Stmt
 statement = do
-  mFor <- matchOne Tok.For
+  mFor <- matchOne KwFor
   if mFor
     then forStatement
     else do
-      mIf <- matchOne Tok.If
+      mIf <- matchOne KwIf
       if mIf
         then ifStatement
         else do
-          mPrint <- matchOne Tok.Print
+          mPrint <- matchOne KwPrint
           if mPrint
             then printStatement
             else do
-              mReturn <- matchOne Tok.Return
+              mReturn <- matchOne KwReturn
               if mReturn
                 then returnStatement
                 else do
-                  mWhile <- matchOne Tok.While
+                  mWhile <- matchOne KwWhile
                   if mWhile
                     then whileStatement
                     else do
-                      mBlock <- matchOne Tok.LeftBrace
+                      mBlock <- matchOne LeftBrace
                       if mBlock
                         then Block <$> blockBody
                         else expressionStatement
 
 forStatement :: Parser Stmt
 forStatement = do
-  _ <- consume Tok.LeftParen "Expect '(' after 'for'."
+  _ <- consume LeftParen "Expect '(' after 'for'."
   initializer <- do
-    mSemi <- matchOne Tok.Semicolon
+    mSemi <- matchOne Semicolon
     if mSemi
       then pure Nothing
       else do
-        mVar <- matchOne Tok.Var
+        mVar <- matchOne KwVar
         if mVar
           then Just <$> varDeclaration
           else Just <$> expressionStatement
   condition <- do
-    mSemi <- check Tok.Semicolon
+    mSemi <- check Semicolon
     if mSemi
-      then do
-        i <- freshId
-        pure (Literal i (LitBool True))
+      then pure (Literal (LitBool True))
       else expression
-  _ <- consume Tok.Semicolon "Expect ';' after loop condition."
+  _ <- consume Semicolon "Expect ';' after loop condition."
   increment <- do
-    mClose <- check Tok.RightParen
+    mClose <- check RightParen
     if mClose then pure Nothing else Just <$> expression
-  _ <- consume Tok.RightParen "Expect ')' after for clauses."
+  _ <- consume RightParen "Expect ')' after for clauses."
   body <- statement
   let body' = case increment of
         Nothing -> body
         Just inc -> Block [body, Expression inc]
-      whileLoop = Ast.While condition body'
+      whileLoop = While condition body'
    in pure $ case initializer of
         Nothing -> whileLoop
         Just initStmt -> Block [initStmt, whileLoop]
 
 ifStatement :: Parser Stmt
 ifStatement = do
-  _ <- consume Tok.LeftParen "Expect '(' after 'if'."
+  _ <- consume LeftParen "Expect '(' after 'if'."
   cond <- expression
-  _ <- consume Tok.RightParen "Expect ')' after if condition."
+  _ <- consume RightParen "Expect ')' after if condition."
   thenBranch <- statement
   elseBranch <- do
-    mElse <- matchOne Tok.Else
+    mElse <- matchOne KwElse
     if mElse then Just <$> statement else pure Nothing
-  pure (Ast.If cond thenBranch elseBranch)
+  pure (If cond thenBranch elseBranch)
 
 printStatement :: Parser Stmt
 printStatement = do
   value <- expression
-  _ <- consume Tok.Semicolon "Expect ';' after value."
-  pure (Ast.Print value)
+  _ <- consume Semicolon "Expect ';' after value."
+  pure (Print value)
 
 returnStatement :: Parser Stmt
 returnStatement = do
   keywordTok <- previous
   value <- do
-    mSemi <- check Tok.Semicolon
+    mSemi <- check Semicolon
     if mSemi then pure Nothing else Just <$> expression
-  _ <- consume Tok.Semicolon "Expect ';' after return value."
-  pure (Ast.Return keywordTok value)
+  _ <- consume Semicolon "Expect ';' after return value."
+  pure (Return keywordTok value)
 
 whileStatement :: Parser Stmt
 whileStatement = do
-  _ <- consume Tok.LeftParen "Expect '(' after 'while'."
+  _ <- consume LeftParen "Expect '(' after 'while'."
   cond <- expression
-  _ <- consume Tok.RightParen "Expect ')' after condition."
+  _ <- consume RightParen "Expect ')' after condition."
   body <- statement
-  pure (Ast.While cond body)
+  pure (While cond body)
 
 expressionStatement :: Parser Stmt
 expressionStatement = do
   expr <- expression
-  _ <- consume Tok.Semicolon "Expect ';' after expression."
+  _ <- consume Semicolon "Expect ';' after expression."
   pure (Expression expr)
 
 blockBody :: Parser [Stmt]
 blockBody = go []
   where
     go acc = do
-      closing <- check Tok.RightBrace
+      closing <- check RightBrace
       done <- isAtEnd
       if closing || done
         then do
-          _ <- consume Tok.RightBrace "Expect '}' after block."
+          _ <- consume RightBrace "Expect '}' after block."
           pure (reverse acc)
         else do
           stmt <- declaration
           go (stmt : acc)
-
-------------------------------------------------------------------------
--- Expressions (Pratt / precedence climbing via layered functions)
-------------------------------------------------------------------------
 
 expression :: Parser Expr
 expression = assignment
@@ -262,7 +250,7 @@ expression = assignment
 assignment :: Parser Expr
 assignment = do
   expr <- orExpr
-  mEq <- matchOne Tok.Equal
+  mEq <- matchOne Equal
   if not mEq
     then pure expr
     else do
@@ -272,76 +260,64 @@ assignment = do
         Variable _ name -> do
           i <- freshId
           pure (Assign i name value)
-        Get _ object name -> do
-          i <- freshId
-          pure (Set i object name value)
+        Get object name -> pure (Set object name value)
         _ -> throwError (ParseError equals "Invalid assignment target.")
 
 orExpr :: Parser Expr
-orExpr = do
-  left <- andExpr
-  go left
-  where
-    go left = do
-      m <- matchOne Tok.Or
-      if not m
-        then pure left
-        else do
-          op <- previous
-          right <- andExpr
-          i <- freshId
-          go (Logical i LOr left op right)
+orExpr = logicalChain andExpr KwOr LOr
 
 andExpr :: Parser Expr
-andExpr = do
-  left <- equality
+andExpr = logicalChain equality KwAnd LAnd
+
+logicalChain :: Parser Expr -> TokenType -> LogicalOp -> Parser Expr
+logicalChain next ty op = do
+  left <- next
   go left
   where
     go left = do
-      m <- matchOne Tok.And
+      m <- matchOne ty
       if not m
         then pure left
         else do
-          op <- previous
-          right <- equality
-          i <- freshId
-          go (Logical i LAnd left op right)
+          opTok <- previous
+          right <- next
+          go (Logical op left opTok right)
 
 equality :: Parser Expr
-equality = binaryPred comparison [Tok.BangEqual, Tok.EqualEqual] mapEq
+equality = binaryPred comparison [BangEqual, EqualEqual] mapEq
   where
-    mapEq Tok.BangEqual = BNe
-    mapEq Tok.EqualEqual = BEq
+    mapEq BangEqual = BNe
+    mapEq EqualEqual = BEq
     mapEq _ = error "equality: unreachable"
 
 comparison :: Parser Expr
 comparison =
-  binaryPred term [Tok.Greater, Tok.GreaterEqual, Tok.Less, Tok.LessEqual] mapCmp
+  binaryPred term [Greater, GreaterEqual, Less, LessEqual] mapCmp
   where
-    mapCmp Tok.Greater = BGt
-    mapCmp Tok.GreaterEqual = BGe
-    mapCmp Tok.Less = BLt
-    mapCmp Tok.LessEqual = BLe
+    mapCmp Greater = BGt
+    mapCmp GreaterEqual = BGe
+    mapCmp Less = BLt
+    mapCmp LessEqual = BLe
     mapCmp _ = error "comparison: unreachable"
 
 term :: Parser Expr
-term = binaryPred factor [Tok.Minus, Tok.Plus] mapTerm
+term = binaryPred factor [Minus, Plus] mapTerm
   where
-    mapTerm Tok.Minus = BSub
-    mapTerm Tok.Plus = BAdd
+    mapTerm Minus = BSub
+    mapTerm Plus = BAdd
     mapTerm _ = error "term: unreachable"
 
 factor :: Parser Expr
-factor = binaryPred unary [Tok.Slash, Tok.Star] mapFac
+factor = binaryPred unary [Slash, Star] mapFac
   where
-    mapFac Tok.Slash = BDiv
-    mapFac Tok.Star = BMul
+    mapFac Slash = BDiv
+    mapFac Star = BMul
     mapFac _ = error "factor: unreachable"
 
 binaryPred
   :: Parser Expr
-  -> [Tok.TokenType]
-  -> (Tok.TokenType -> BinaryOp)
+  -> [TokenType]
+  -> (TokenType -> BinaryOp)
   -> Parser Expr
 binaryPred next ops toOp = do
   left <- next
@@ -354,26 +330,23 @@ binaryPred next ops toOp = do
         else do
           opTok <- previous
           right <- next
-          i <- freshId
-          go (Binary i (toOp (tokenType opTok)) left opTok right)
+          go (Binary (toOp (tokenType opTok)) left opTok right)
 
 unary :: Parser Expr
 unary = do
-  mBang <- matchOne Tok.Bang
+  mBang <- matchOne Bang
   if mBang
     then do
       op <- previous
       right <- unary
-      i <- freshId
-      pure (Unary i UNot op right)
+      pure (Unary UNot op right)
     else do
-      mMinus <- matchOne Tok.Minus
+      mMinus <- matchOne Minus
       if mMinus
         then do
           op <- previous
           right <- unary
-          i <- freshId
-          pure (Unary i UMinus op right)
+          pure (Unary UMinus op right)
         else call
 
 call :: Parser Expr
@@ -382,28 +355,26 @@ call = do
   go callee
   where
     go expr = do
-      mCall <- matchOne Tok.LeftParen
+      mCall <- matchOne LeftParen
       if mCall
         then do
           args <- arguments
-          paren <- consume Tok.RightParen "Expect ')' after arguments."
-          i <- freshId
-          go (Call i expr paren args)
+          paren <- consume RightParen "Expect ')' after arguments."
+          go (Call expr paren args)
         else do
-          mDot <- matchOne Tok.Dot
+          mDot <- matchOne Dot
           if mDot
             then do
-              name <- consume Tok.Identifier "Expect property name after '.'."
-              i <- freshId
-              go (Get i expr name)
+              name <- consume Identifier "Expect property name after '.'."
+              go (Get expr name)
             else pure expr
 
 arguments :: Parser [Expr]
 arguments = do
-  empty <- check Tok.RightParen
+  empty <- check RightParen
   if empty
     then pure []
-    else go [] 0
+    else go [] (0 :: Int)
   where
     go acc count = do
       when (count >= 255) $ do
@@ -411,89 +382,76 @@ arguments = do
         throwError (ParseError tok "Can't have more than 255 arguments.")
       arg <- expression
       let acc' = arg : acc
-      more <- matchOne Tok.Comma
+      more <- matchOne Comma
       if more then go acc' (count + 1) else pure (reverse acc')
 
 primary :: Parser Expr
 primary = do
-  mFalse <- matchOne Tok.FalseTok
+  mFalse <- matchOne KwFalse
   if mFalse
-    then lit (LitBool False)
+    then pure (Literal (LitBool False))
     else do
-      mTrue <- matchOne Tok.TrueTok
+      mTrue <- matchOne KwTrue
       if mTrue
-        then lit (LitBool True)
+        then pure (Literal (LitBool True))
         else do
-          mNil <- matchOne Tok.Nil
+          mNil <- matchOne KwNil
           if mNil
-            then lit LitNil
+            then pure (Literal LitNil)
             else do
-              mNum <- matchOne Tok.Number
+              mNum <- matchOne NumberLit
               if mNum
                 then do
                   tok <- previous
-                  case literal tok of
-                    Just (LitNumber d) -> lit (LitNum d)
+                  case tokenLiteral tok of
+                    Just (LitNumber d) -> pure (Literal (LitNum d))
                     _ -> throwError (ParseError tok "Corrupt number token.")
                 else do
-                  mStr <- matchOne Tok.String
+                  mStr <- matchOne StringLit
                   if mStr
                     then do
                       tok <- previous
-                      case literal tok of
-                        Just (LitString s) -> lit (LitStr s)
+                      case tokenLiteral tok of
+                        Just (LitString s) -> pure (Literal (LitStr s))
                         _ -> throwError (ParseError tok "Corrupt string token.")
                     else do
-                      mSuper <- matchOne Tok.Super
+                      mSuper <- matchOne KwSuper
                       if mSuper
                         then do
                           keywordTok <- previous
-                          _ <- consume Tok.Dot "Expect '.' after 'super'."
+                          _ <- consume Dot "Expect '.' after 'super'."
                           method <-
-                            consume Tok.Identifier "Expect superclass method name."
+                            consume Identifier "Expect superclass method name."
                           i <- freshId
-                          pure (Ast.Super i keywordTok method)
+                          pure (Super i keywordTok method)
                         else do
-                          mThis <- matchOne Tok.This
+                          mThis <- matchOne KwThis
                           if mThis
                             then do
                               keywordTok <- previous
                               i <- freshId
-                              pure (Ast.This i keywordTok)
+                              pure (This i keywordTok)
                             else do
-                              mIdent <- matchOne Tok.Identifier
+                              mIdent <- matchOne Identifier
                               if mIdent
                                 then do
                                   name <- previous
                                   i <- freshId
                                   pure (Variable i name)
                                 else do
-                                  mParen <- matchOne Tok.LeftParen
+                                  mParen <- matchOne LeftParen
                                   if mParen
                                     then do
                                       expr <- expression
                                       _ <-
                                         consume
-                                          Tok.RightParen
+                                          RightParen
                                           "Expect ')' after expression."
-                                      i <- freshId
-                                      pure (Grouping i expr)
+                                      pure (Grouping expr)
                                     else do
                                       tok <- peek
                                       throwError
-                                        ( ParseError
-                                            tok
-                                            "Expect expression."
-                                        )
-
-lit :: LiteralValue -> Parser Expr
-lit v = do
-  i <- freshId
-  pure (Literal i v)
-
-------------------------------------------------------------------------
--- Token helpers
-------------------------------------------------------------------------
+                                        (ParseError tok "Expect expression.")
 
 freshId :: Parser ExprId
 freshId = do
@@ -502,22 +460,22 @@ freshId = do
   put st {psNextId = i + 1}
   pure (ExprId i)
 
-matchOne :: Tok.TokenType -> Parser Bool
+matchOne :: TokenType -> Parser Bool
 matchOne ty = matchAny [ty]
 
-matchAny :: [Tok.TokenType] -> Parser Bool
+matchAny :: [TokenType] -> Parser Bool
 matchAny types = do
   ok <- anyCheck types
   if ok
     then advance >> pure True
     else pure False
 
-anyCheck :: [Tok.TokenType] -> Parser Bool
+anyCheck :: [TokenType] -> Parser Bool
 anyCheck types = do
   tok <- peek
   pure (tokenType tok `elem` types)
 
-check :: Tok.TokenType -> Parser Bool
+check :: TokenType -> Parser Bool
 check ty = do
   done <- isAtEnd
   if done
@@ -535,7 +493,7 @@ advance = do
 isAtEnd :: Parser Bool
 isAtEnd = do
   tok <- peek
-  pure (tokenType tok == Tok.Eof)
+  pure (tokenType tok == TokEof)
 
 peek :: Parser Token
 peek = do
@@ -545,7 +503,7 @@ peek = do
 previous :: Parser Token
 previous = gets (\s -> psTokens s !! (psCurrent s - 1))
 
-consume :: Tok.TokenType -> Text -> Parser Token
+consume :: TokenType -> Text -> Parser Token
 consume ty msg = do
   ok <- check ty
   if ok

@@ -49,6 +49,6 @@ teachability.
 ## Action items
 
 - [x] Merge baseline + meetings to `main`; tag `beginner-friendly-v0.1.0`
-- [ ] Enrich onboarding with external references
-- [ ] Author project skills (Nix workflow, Haskell style, verification)
-- [ ] Implement rewrite on `cursor/rewrite-eval-host-96d5`
+- [x] Enrich onboarding with external references
+- [x] Author project skills (Nix workflow, Haskell style, verification)
+- [x] Implement rewrite on `cursor/rewrite-eval-host-96d5`

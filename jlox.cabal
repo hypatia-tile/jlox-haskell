@@ -1,11 +1,15 @@
 cabal-version:      3.0
 name:               jlox
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           Tree-walk Lox interpreter (Crafting Interpreters) in Haskell
 description:
   A Haskell reimplementation of the jlox tree-walk interpreter from
   Robert Nystrom's Crafting Interpreters. Uses algebraic data types and
   pattern matching instead of the Java Visitor pattern.
+  .
+  v0.2 rewrites the pedagogical baseline (tag beginner-friendly-v0.1.0)
+  to address documented compromises: unified store, Kw* tokens, host
+  injection, Text-cursor scanner, and Syntax/Front/Eval/Driver layout.
 license:            MIT
 license-file:       LICENSE
 author:             hypatia-tile
@@ -49,16 +53,19 @@ library
   import:          shared
   hs-source-dirs:  src
   exposed-modules:
-    Lox.Ast
-    Lox.Environment
+    Lox.Driver.Run
     Lox.Error
-    Lox.Interpreter
-    Lox.Parser
-    Lox.Resolver
-    Lox.Run
-    Lox.Scanner
-    Lox.Token
-    Lox.Value
+    Lox.Eval.Env
+    Lox.Eval.Host
+    Lox.Eval.Interpreter
+    Lox.Eval.Store
+    Lox.Eval.Value
+    Lox.Front.Parser
+    Lox.Front.Resolver
+    Lox.Front.Scanner
+    Lox.Syntax.Expr
+    Lox.Syntax.Stmt
+    Lox.Syntax.Token
 
 executable jlox
   import:         shared
@@ -87,7 +94,6 @@ test-suite jlox-test
     , QuickCheck
     , base
     , containers
-    , directory
     , hspec
     , jlox
     , text

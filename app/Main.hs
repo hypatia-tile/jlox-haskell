@@ -6,7 +6,7 @@ import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.IO (hFlush, hIsEOF, stdin, stdout)
 
-import Lox.Run (RunOutcome (..), runSource)
+import Lox.Driver.Run (RunOutcome (..), runSource)
 
 main :: IO ()
 main = do
