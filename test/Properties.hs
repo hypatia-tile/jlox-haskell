@@ -19,8 +19,7 @@ import Lox.Environment
   , getLoc
   )
 import Lox.Scanner (scanTokens)
-import Lox.Token (Token (..), TokenType, keyword)
-import qualified Lox.Token as Tok
+import Lox.Token (Token (..), TokenType (..), keyword)
 import Lox.Value (Value (..), isTruthy, valuesEqual)
 
 spec :: Spec
@@ -33,7 +32,7 @@ spec = do
       case scanTokens src of
         Left _ -> property True
         Right [] -> property False
-        Right toks -> tokenType (last toks) === Tok.Eof
+        Right toks -> tokenType (last toks) === TokEof
 
   describe "keyword table" $ do
     prop "known keywords classify as themselves" $ \(Kw word expected) ->
@@ -121,22 +120,22 @@ data Kw = Kw Text TokenType
 instance Arbitrary Kw where
   arbitrary =
     elements
-      [ Kw "and" Tok.And
-      , Kw "class" Tok.Class
-      , Kw "else" Tok.Else
-      , Kw "false" Tok.FalseTok
-      , Kw "for" Tok.For
-      , Kw "fun" Tok.Fun
-      , Kw "if" Tok.If
-      , Kw "nil" Tok.Nil
-      , Kw "or" Tok.Or
-      , Kw "print" Tok.Print
-      , Kw "return" Tok.Return
-      , Kw "super" Tok.Super
-      , Kw "this" Tok.This
-      , Kw "true" Tok.TrueTok
-      , Kw "var" Tok.Var
-      , Kw "while" Tok.While
+      [ Kw "and" KwAnd
+      , Kw "class" KwClass
+      , Kw "else" KwElse
+      , Kw "false" KwFalse
+      , Kw "for" KwFor
+      , Kw "fun" KwFun
+      , Kw "if" KwIf
+      , Kw "nil" KwNil
+      , Kw "or" KwOr
+      , Kw "print" KwPrint
+      , Kw "return" KwReturn
+      , Kw "super" KwSuper
+      , Kw "this" KwThis
+      , Kw "true" KwTrue
+      , Kw "var" KwVar
+      , Kw "while" KwWhile
       ]
 
 newtype Scalar = Scalar Value
@@ -153,4 +152,4 @@ instance Arbitrary Scalar where
         ]
 
 fakeTok :: Text -> Token
-fakeTok name = Token Tok.Identifier name Nothing 1
+fakeTok name = Token Identifier name Nothing 1

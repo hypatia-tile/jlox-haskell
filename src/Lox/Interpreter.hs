@@ -46,8 +46,7 @@ import Lox.Environment
   , getLoc
   )
 import Lox.Error (RuntimeError (..))
-import Lox.Token (Token (..))
-import qualified Lox.Token as Tok
+import Lox.Token (Token (..), TokenType (Identifier))
 import Lox.Value
   ( LoxClass (..)
   , LoxFunction (..)
@@ -333,7 +332,7 @@ locateAt depth name env =
         Nothing ->
           Left
             ( RuntimeError
-                (Token Tok.Identifier name Nothing 0)
+                (Token Identifier name Nothing 0)
                 ("Undefined variable '" <> name <> "'.")
             )
 
@@ -502,7 +501,7 @@ readLoc (Loc n) = do
     Just v -> pure v
     Nothing ->
       throwRuntime
-        (Token Tok.Identifier "?" Nothing 0)
+        (Token Identifier "?" Nothing 0)
         "Internal error: dangling store location."
 
 writeLoc :: Loc -> Value -> Interp ()

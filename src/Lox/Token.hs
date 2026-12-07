@@ -37,26 +37,26 @@ data TokenType
   | LessEqual
     -- Literals
   | Identifier
-  | String
-  | Number
-    -- Keywords
-  | And
-  | Class
-  | Else
-  | FalseTok
-  | Fun
-  | For
-  | If
-  | Nil
-  | Or
-  | Print
-  | Return
-  | Super
-  | This
-  | TrueTok
-  | Var
-  | While
-  | Eof
+  | StringLit
+  | NumberLit
+    -- Keywords (Kw* avoids clashing with AST constructors)
+  | KwAnd
+  | KwClass
+  | KwElse
+  | KwFalse
+  | KwFun
+  | KwFor
+  | KwIf
+  | KwNil
+  | KwOr
+  | KwPrint
+  | KwReturn
+  | KwSuper
+  | KwThis
+  | KwTrue
+  | KwVar
+  | KwWhile
+  | TokEof
   deriving (Eq, Ord, Show)
 
 -- | A single token with source location metadata.
@@ -77,20 +77,20 @@ data Literal
 -- | Map a raw identifier lexeme to a keyword token type, if any.
 keyword :: Text -> Maybe TokenType
 keyword word = case word of
-  "and" -> Just And
-  "class" -> Just Class
-  "else" -> Just Else
-  "false" -> Just FalseTok
-  "for" -> Just For
-  "fun" -> Just Fun
-  "if" -> Just If
-  "nil" -> Just Nil
-  "or" -> Just Or
-  "print" -> Just Print
-  "return" -> Just Return
-  "super" -> Just Super
-  "this" -> Just This
-  "true" -> Just TrueTok
-  "var" -> Just Var
-  "while" -> Just While
+  "and" -> Just KwAnd
+  "class" -> Just KwClass
+  "else" -> Just KwElse
+  "false" -> Just KwFalse
+  "for" -> Just KwFor
+  "fun" -> Just KwFun
+  "if" -> Just KwIf
+  "nil" -> Just KwNil
+  "or" -> Just KwOr
+  "print" -> Just KwPrint
+  "return" -> Just KwReturn
+  "super" -> Just KwSuper
+  "this" -> Just KwThis
+  "true" -> Just KwTrue
+  "var" -> Just KwVar
+  "while" -> Just KwWhile
   _ -> Nothing

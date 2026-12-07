@@ -12,13 +12,13 @@ spec = do
   it "scans punctuation and keywords" $ do
     typesOf "var x = 1;"
       `shouldBe` Right
-        [Var, Identifier, Equal, Number, Semicolon, Eof]
+        [KwVar, Identifier, Equal, NumberLit, Semicolon, TokEof]
 
   it "scans strings and numbers" $ do
     case scanTokens "\"hi\" 12.5" of
       Left err -> expectationFailure (show err)
       Right toks -> do
-        map tokenType toks `shouldBe` [String, Number, Eof]
+        map tokenType toks `shouldBe` [StringLit, NumberLit, TokEof]
         literal (toks !! 0) `shouldBe` Just (LitString "hi")
         literal (toks !! 1) `shouldBe` Just (LitNumber 12.5)
 
@@ -28,7 +28,7 @@ spec = do
   it "ignores line comments" $ do
     typesOf "print 1; // comment\nprint 2;"
       `shouldBe` Right
-        [Print, Number, Semicolon, Print, Number, Semicolon, Eof]
+        [KwPrint, NumberLit, Semicolon, KwPrint, NumberLit, Semicolon, TokEof]
 
 typesOf :: Text -> Either [ScanError] [TokenType]
 typesOf src = fmap (map tokenType) (scanTokens src)

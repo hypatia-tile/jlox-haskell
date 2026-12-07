@@ -30,7 +30,7 @@ scanTokens source =
 
     go :: Int -> Int -> [Token] -> [ScanError] -> ([Token], [ScanError])
     go start lineNo toks errs
-      | start >= n = (Token Eof "" Nothing lineNo : toks, errs)
+      | start >= n = (Token TokEof "" Nothing lineNo : toks, errs)
       | otherwise =
           case step start lineNo of
             Left (err, next, nextLine) ->
@@ -122,7 +122,7 @@ scanTokens source =
             | T.index source j == '"' =
                 let raw = slice (start + 1) (j - start - 1)
                     lexemeTxt = slice start (j - start + 1)
-                    tok = Token String lexemeTxt (Just (LitString raw)) ln
+                    tok = Token StringLit lexemeTxt (Just (LitString raw)) ln
                  in Right (Just tok, j + 1, ln)
             | T.index source j == '\n' = loop (j + 1) (ln + 1)
             | otherwise = loop (j + 1) ln
@@ -139,7 +139,7 @@ scanTokens source =
               else j1
           lexemeTxt = slice start (j2 - start)
           value = read (T.unpack lexemeTxt) :: Double
-          tok = Token Number lexemeTxt (Just (LitNumber value)) line0
+          tok = Token NumberLit lexemeTxt (Just (LitNumber value)) line0
        in Right (Just tok, j2, line0)
 
     consumeDigits :: Int -> Int

@@ -13,7 +13,7 @@ module Lox.Error
 import Data.Text (Text)
 import qualified Data.Text as T
 
-import Lox.Token (Token (..), TokenType (Eof))
+import Lox.Token (Token (..), TokenType (TokEof))
 
 data ScanError = ScanError
   { scanLine :: Int
@@ -63,5 +63,5 @@ formatResolveError (ResolveError tok msg) =
 
 displayTok :: Token -> Text
 displayTok tok
-  | tokenType tok == Eof = "end"
+  | tokenType tok == TokEof = "end"
   | otherwise = "'" <> lexeme tok <> "'"
