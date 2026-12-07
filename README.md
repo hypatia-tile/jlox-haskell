@@ -20,6 +20,9 @@ git checkout beginner-friendly-v0.1.0
 Trade-offs of that baseline (and rewrite goals) are brainstormed in
 [docs/meetings/004-compromises-brainstorm.md](docs/meetings/004-compromises-brainstorm.md).
 
+To learn the rewrite **one commit at a time**, follow
+[docs/LEARNING_PATH.md](docs/LEARNING_PATH.md).
+
 ## Quick start
 
 ```bash

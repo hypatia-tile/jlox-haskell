@@ -141,7 +141,9 @@ If a type signature looks scary (`ExceptT e (StateT s IO) a`), read it as:
 3. [`docs/VERIFICATION.md`](VERIFICATION.md) — what our “light formal verification” means  
 4. [`docs/PROBLEMS.md`](PROBLEMS.md) — real issues we hit while building  
 5. [`docs/meetings/`](meetings/) — English decision log  
-6. Compromises brainstorm: [`meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md)
+6. Compromises brainstorm: [`meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md)  
+7. Commit tour with SHAs: [`LEARNING_PATH.md`](LEARNING_PATH.md)  
+8. Commit rules skill: [`.cursor/skills/jlox-conventional-commits/SKILL.md`](../.cursor/skills/jlox-conventional-commits/SKILL.md)
 
 ## Getting help from the book
 
