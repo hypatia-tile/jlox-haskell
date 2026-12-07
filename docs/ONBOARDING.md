@@ -8,7 +8,10 @@ It gets you from zero to a running Lox interpreter using **Nix**.
 > (annotated tag on `main`). Later branches may optimize structure; that tag
 > stays the readable reference. Compromises are listed in
 > [`docs/meetings/004-compromises-brainstorm.md`](meetings/004-compromises-brainstorm.md).
-
+>
+> **Commit tour:** walk the rewrite one idea at a time via
+> [`docs/LEARNING_PATH.md`](LEARNING_PATH.md) (Conventional Commits, low
+> cognitive-load ordering).
 ## What you are looking at
 
 `jlox` is the tree-walk interpreter from Robert Nystrom’s
