@@ -1,5 +1,5 @@
 -- | Scanner using a remaining-'Text' cursor (compromise C4).
-module Lox.Scanner
+module Lox.Front.Scanner
   ( scanTokens
   ) where
 
@@ -8,7 +8,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Lox.Error (ScanError (..))
-import Lox.Token
+import Lox.Syntax.Token
   ( Literal (..)
   , Token (..)
   , TokenType (..)

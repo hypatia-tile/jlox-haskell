@@ -1,5 +1,5 @@
 -- | Tree-walk interpreter with injected 'Host' and unified store.
-module Lox.Interpreter
+module Lox.Eval.Interpreter
   ( interpret
   , interpretCapturing
   , InterpreterResult (..)
@@ -18,7 +18,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Lox.Error (RuntimeError (..))
-import Lox.Environment
+import Lox.Eval.Env
   ( Env (..)
   , Loc (..)
   , assignLoc
@@ -29,8 +29,8 @@ import Lox.Environment
   , globalEnv
   , locateAt
   )
-import Lox.Host (Host (..), capturingHost, defaultHost)
-import Lox.Store
+import Lox.Eval.Host (Host (..), capturingHost, defaultHost)
+import Lox.Eval.Store
   ( HeapCell (..)
   , InstanceRecord (..)
   , Store (..)
@@ -39,7 +39,7 @@ import Lox.Store
   , readCell
   , writeCell
   )
-import Lox.Value
+import Lox.Eval.Value
   ( LoxClass (..)
   , LoxFunction (..)
   , NativeFn (..)
@@ -48,18 +48,17 @@ import Lox.Value
   , stringify
   , valuesEqual
   )
-import Lox.Ast
+import Lox.Syntax.Expr
   ( BinaryOp (..)
   , Expr (..)
   , ExprId
   , LiteralValue (..)
   , LogicalOp (..)
-  , Method (..)
-  , Stmt (..)
   , UnaryOp (..)
   , resolvableId
   )
-import Lox.Token (Token (..), TokenType (Identifier))
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
 data InterpState = InterpState
   { stStore :: Store
@@ -167,7 +166,7 @@ execute env stmt = case stmt of
   Var name initializer -> do
     value <- maybe (pure VNil) (evaluate env) initializer
     loc <- alloc (CellVal value)
-    pure (define (lexeme name) loc env)
+    pure (define (tokenLexeme name) loc env)
   Block stmts -> executeBlock stmts (childEnv env) >> pure env
   If cond thenBranch elseBranch -> do
     c <- evaluate env cond
@@ -182,7 +181,7 @@ execute env stmt = case stmt of
     pure env
   Function name params body -> do
     loc <- alloc (CellVal VNil)
-    let env' = define (lexeme name) loc env
+    let env' = define (tokenLexeme name) loc env
         fun =
           LoxFunction
             { funName = name
@@ -213,7 +212,7 @@ defineClass env name superclassExpr methods = do
            in throwRuntime tok "Superclass must be a class."
 
   classLoc <- alloc (CellVal VNil)
-  let envAfterName = define (lexeme name) classLoc env
+  let envAfterName = define (tokenLexeme name) classLoc env
 
   methodClosure <- case superClass of
     Nothing -> pure envAfterName
@@ -223,13 +222,13 @@ defineClass env name superclassExpr methods = do
 
   let methodMap =
         Map.fromList
-          [ ( lexeme (methodName m)
+          [ ( tokenLexeme (methodName m)
             , LoxFunction
                 { funName = methodName m
                 , funParams = methodParams m
                 , funBody = methodBody m
                 , funClosure = methodClosure
-                , funIsInitializer = lexeme (methodName m) == "init"
+                , funIsInitializer = tokenLexeme (methodName m) == "init"
                 }
             )
           | m <- methods
@@ -298,19 +297,19 @@ evaluateSuper env expr keywordTok methodTok = do
       thisVal <- getAt (distance - 1) "this" env
       case (superVal, thisVal) of
         (VClass superClass, VInstanceRef thisRef) ->
-          case findMethod (Just superClass) (lexeme methodTok) of
+          case findMethod (Just superClass) (tokenLexeme methodTok) of
             Just method -> VFun <$> bindMethod method thisRef
             Nothing ->
               throwRuntime
                 methodTok
-                ("Undefined property '" <> lexeme methodTok <> "'.")
+                ("Undefined property '" <> tokenLexeme methodTok <> "'.")
         _ -> throwRuntime keywordTok "Invalid super resolution."
 
 lookUpVariable :: Token -> Expr -> Env -> Interp Value
 lookUpVariable name expr env = do
   locals <- getsI stLocals
   case resolvableId expr >>= (`Map.lookup` locals) of
-    Just depth -> readAt depth (lexeme name) env
+    Just depth -> readAt depth (tokenLexeme name) env
     Nothing -> do
       loc <- liftEither (getLoc name (globalEnv env))
       readVal loc
@@ -320,7 +319,7 @@ assignVariable name expr env value = do
   locals <- getsI stLocals
   case resolvableId expr >>= (`Map.lookup` locals) of
     Just depth -> do
-      loc <- liftEither (locateAt depth (lexeme name) env)
+      loc <- liftEither (locateAt depth (tokenLexeme name) env)
       writeVal loc value
     Nothing -> do
       loc <- liftEither (assignLoc name (globalEnv env))
@@ -361,7 +360,7 @@ callFunction fun args = do
   where
     bindParam e (param, arg) = do
       loc <- alloc (CellVal arg)
-      pure (define (lexeme param) loc e)
+      pure (define (tokenLexeme param) loc e)
 
 callClass :: Token -> LoxClass -> [Value] -> Interp Value
 callClass paren klass args = do
@@ -399,15 +398,15 @@ instanceGet ref name = do
   cell <- readCellI ref
   case cell of
     CellInst inst ->
-      case Map.lookup (lexeme name) (irFields inst) of
+      case Map.lookup (tokenLexeme name) (irFields inst) of
         Just value -> pure value
         Nothing ->
-          case findMethod (Just (irClass inst)) (lexeme name) of
+          case findMethod (Just (irClass inst)) (tokenLexeme name) of
             Just method -> VFun <$> bindMethod method ref
             Nothing ->
               throwRuntime
                 name
-                ("Undefined property '" <> lexeme name <> "'.")
+                ("Undefined property '" <> tokenLexeme name <> "'.")
     _ -> throwRuntime name "Internal error: expected instance cell."
 
 instanceSet :: Loc -> Token -> Value -> Interp ()
@@ -415,7 +414,7 @@ instanceSet ref name value = do
   cell <- readCellI ref
   case cell of
     CellInst inst ->
-      let fields' = Map.insert (lexeme name) value (irFields inst)
+      let fields' = Map.insert (tokenLexeme name) value (irFields inst)
        in writeCellI ref (CellInst inst {irFields = fields'})
     _ -> throwRuntime name "Internal error: expected instance cell."
 

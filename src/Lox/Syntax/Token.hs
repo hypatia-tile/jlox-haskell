@@ -1,9 +1,6 @@
--- | Lexical tokens produced by the scanner.
---
--- Beginners: a 'Token' is a small record that remembers /what/ we saw
--- ('tokenType'), the exact source text ('lexeme'), an optional decoded
--- literal, and the 1-based line number for error messages.
-module Lox.Token
+-- | Lexical tokens. Keyword constructors are prefixed with @Kw@ so they
+-- never clash with statement/expression constructors (compromise C2).
+module Lox.Syntax.Token
   ( TokenType (..)
   , Token (..)
   , Literal (..)
@@ -12,7 +9,6 @@ module Lox.Token
 
 import Data.Text (Text)
 
--- | Every kind of lexeme Lox understands.
 data TokenType
   = -- Single-character tokens
     LeftParen
@@ -39,7 +35,7 @@ data TokenType
   | Identifier
   | StringLit
   | NumberLit
-    -- Keywords (Kw* avoids clashing with AST constructors)
+    -- Keywords (Kw* avoids AST collisions)
   | KwAnd
   | KwClass
   | KwElse
@@ -59,22 +55,19 @@ data TokenType
   | TokEof
   deriving (Eq, Ord, Show)
 
--- | A single token with source location metadata.
 data Token = Token
   { tokenType :: TokenType
-  , lexeme :: Text
-  , literal :: Maybe Literal
-  , line :: Int
+  , tokenLexeme :: Text
+  , tokenLiteral :: Maybe Literal
+  , tokenLine :: Int
   }
   deriving (Eq, Show)
 
--- | Decoded literal payload for string/number tokens.
 data Literal
   = LitString Text
   | LitNumber Double
   deriving (Eq, Show)
 
--- | Map a raw identifier lexeme to a keyword token type, if any.
 keyword :: Text -> Maybe TokenType
 keyword word = case word of
   "and" -> Just KwAnd

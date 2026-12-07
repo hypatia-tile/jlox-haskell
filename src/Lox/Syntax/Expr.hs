@@ -1,12 +1,7 @@
--- | Abstract syntax tree for Lox expressions and statements.
---
--- 'ExprId' appears only on resolvable nodes (variables, assigns, this, super).
--- Class bodies use a dedicated 'Method' type instead of raw 'Function' stmts.
-module Lox.Ast
+-- | Expression AST. Only resolvable nodes carry 'ExprId' (compromise C3).
+module Lox.Syntax.Expr
   ( ExprId (..)
   , Expr (..)
-  , Stmt (..)
-  , Method (..)
   , LiteralValue (..)
   , BinaryOp (..)
   , UnaryOp (..)
@@ -16,7 +11,7 @@ module Lox.Ast
 
 import Data.Text (Text)
 
-import Lox.Token (Token)
+import Lox.Syntax.Token (Token)
 
 newtype ExprId = ExprId Int
   deriving (Eq, Ord, Show)
@@ -47,40 +42,15 @@ data UnaryOp = UMinus | UNot
   deriving (Eq, Show)
 
 data BinaryOp
-  = BAdd
-  | BSub
-  | BMul
-  | BDiv
-  | BGt
-  | BGe
-  | BLt
-  | BLe
-  | BEq
-  | BNe
+  = BAdd | BSub | BMul | BDiv
+  | BGt | BGe | BLt | BLe
+  | BEq | BNe
   deriving (Eq, Show)
 
 data LogicalOp = LAnd | LOr
   deriving (Eq, Show)
 
-data Method = Method
-  { methodName :: Token
-  , methodParams :: [Token]
-  , methodBody :: [Stmt]
-  }
-  deriving (Eq, Show)
-
-data Stmt
-  = Expression Expr
-  | Print Expr
-  | Var Token (Maybe Expr)
-  | Block [Stmt]
-  | If Expr Stmt (Maybe Stmt)
-  | While Expr Stmt
-  | Function Token [Token] [Stmt]
-  | Return Token (Maybe Expr)
-  | Class Token (Maybe Expr) [Method]
-  deriving (Eq, Show)
-
+-- | Identity used by the resolver/interpreter for locals lookup.
 resolvableId :: Expr -> Maybe ExprId
 resolvableId (Variable i _) = Just i
 resolvableId (Assign i _ _) = Just i

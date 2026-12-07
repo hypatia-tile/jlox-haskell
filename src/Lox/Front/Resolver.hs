@@ -1,5 +1,5 @@
 -- | Static resolution pass (Chapters 11–13).
-module Lox.Resolver
+module Lox.Front.Resolver
   ( resolve
   , ResolveResult (..)
   ) where
@@ -12,8 +12,9 @@ import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 
 import Lox.Error (ResolveError (..))
-import Lox.Ast (Expr (..), ExprId, Method (..), Stmt (..))
-import Lox.Token (Token (..))
+import Lox.Syntax.Expr (Expr (..), ExprId)
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token (Token (..))
 
 data FunctionType
   = FnNone
@@ -96,7 +97,7 @@ resolveClass name superclass methods = do
   forM_ superclass $ \superExpr -> do
     case superExpr of
       Variable _ superTok ->
-        when (lexeme name == lexeme superTok) $
+        when (tokenLexeme name == tokenLexeme superTok) $
           throwError
             (ResolveError superTok "A class can't inherit from itself.")
       _ -> pure ()
@@ -110,7 +111,7 @@ resolveClass name superclass methods = do
 
   forM_ methods $ \method -> do
     let ft =
-          if lexeme (methodName method) == "init"
+          if tokenLexeme (methodName method) == "init"
             then FnInitializer
             else FnMethod
     resolveFunctionBody (methodParams method) (methodBody method) ft
@@ -160,7 +161,7 @@ resolveExpr expr = case expr of
     scopes <- gets rsScopes
     case scopes of
       (scope : _) ->
-        case Map.lookup (lexeme name) scope of
+        case Map.lookup (tokenLexeme name) scope of
           Just entry
             | not (entryDefined entry) ->
                 throwError
@@ -187,17 +188,17 @@ declare name = do
   case scopes of
     [] -> pure ()
     (scope : rest) -> do
-      when (Map.member (lexeme name) scope) $
+      when (Map.member (tokenLexeme name) scope) $
         throwError
           ( ResolveError
               name
               "Already a variable with this name in this scope."
           )
-      let scope' = Map.insert (lexeme name) (ScopeEntry False) scope
+      let scope' = Map.insert (tokenLexeme name) (ScopeEntry False) scope
       modify (\s -> s {rsScopes = scope' : rest})
 
 define :: Token -> Resolver ()
-define name = defineName (lexeme name)
+define name = defineName (tokenLexeme name)
 
 defineName :: Text -> Resolver ()
 defineName name = modify $ \s ->
@@ -215,6 +216,6 @@ resolveLocal eid name = do
     go :: Int -> [Map Text ScopeEntry] -> Resolver ()
     go _ [] = pure ()
     go depth (scope : rest) =
-      if Map.member (lexeme name) scope
+      if Map.member (tokenLexeme name) scope
         then modify (\s -> s {rsLocals = Map.insert eid depth (rsLocals s)})
         else go (depth + 1) rest

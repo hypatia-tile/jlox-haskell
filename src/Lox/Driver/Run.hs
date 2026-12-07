@@ -1,5 +1,5 @@
--- | High-level driver: source text → scan → parse → resolve → interpret.
-module Lox.Run
+-- | High-level driver: source → scan → parse → resolve → interpret.
+module Lox.Driver.Run
   ( runSource
   , runSourceCapturing
   , RunOutcome (..)
@@ -10,17 +10,22 @@ import Data.Text (Text)
 import qualified Data.Text.IO as TIO
 import System.IO (stderr)
 
-import Lox.Ast (ExprId, Stmt)
 import Lox.Error
   ( formatParseError
   , formatResolveError
   , formatRuntimeError
   , formatScanError
   )
-import Lox.Interpreter (InterpreterResult (..), interpret, interpretCapturing)
-import Lox.Parser (parse)
-import Lox.Resolver (ResolveResult (..), resolve)
-import Lox.Scanner (scanTokens)
+import Lox.Eval.Interpreter
+  ( InterpreterResult (..)
+  , interpret
+  , interpretCapturing
+  )
+import Lox.Front.Parser (parse)
+import Lox.Front.Resolver (ResolveResult (..), resolve)
+import Lox.Front.Scanner (scanTokens)
+import Lox.Syntax.Expr (ExprId)
+import Lox.Syntax.Stmt (Stmt)
 
 data RunOutcome
   = RunOk
@@ -41,6 +46,7 @@ runSource source = case prepare source of
         TIO.hPutStrLn stderr (formatRuntimeError err)
         pure RunRuntimeError
 
+-- | Like 'runSource' but returns printed lines for tests.
 runSourceCapturing :: Text -> IO (RunOutcome, [Text])
 runSourceCapturing source = case prepare source of
   Left report -> pure (RunCompileError, report)

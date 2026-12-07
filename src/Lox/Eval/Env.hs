@@ -1,5 +1,5 @@
 -- | Lexical environments: name → store location.
-module Lox.Environment
+module Lox.Eval.Env
   ( Loc (..)
   , Env (..)
   , emptyEnv
@@ -17,7 +17,7 @@ import qualified Data.Map.Strict as Map
 import Data.Text (Text)
 
 import Lox.Error (RuntimeError (..))
-import Lox.Token (Token (..), TokenType (Identifier))
+import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
 newtype Loc = Loc Int
   deriving (Eq, Ord, Show)
@@ -40,7 +40,7 @@ define name loc env =
 
 getLoc :: Token -> Env -> Either RuntimeError Loc
 getLoc name env =
-  case Map.lookup (lexeme name) (envSlots env) of
+  case Map.lookup (tokenLexeme name) (envSlots env) of
     Just loc -> Right loc
     Nothing ->
       case envEnclosing env of
@@ -49,7 +49,7 @@ getLoc name env =
           Left
             ( RuntimeError
                 name
-                ("Undefined variable '" <> lexeme name <> "'.")
+                ("Undefined variable '" <> tokenLexeme name <> "'.")
             )
 
 assignLoc :: Token -> Env -> Either RuntimeError Loc

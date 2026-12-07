@@ -3,7 +3,7 @@ module InterpreterSpec (spec) where
 import Data.Text (Text)
 import Test.Hspec
 
-import Lox.Run (RunOutcome (..), runSourceCapturing)
+import Lox.Driver.Run (RunOutcome (..), runSourceCapturing)
 
 spec :: Spec
 spec = do

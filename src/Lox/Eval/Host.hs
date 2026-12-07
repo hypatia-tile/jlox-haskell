@@ -1,5 +1,5 @@
 -- | Injected host effects so tests need not capture stdout (compromise C5).
-module Lox.Host
+module Lox.Eval.Host
   ( Host (..)
   , defaultHost
   , capturingHost
@@ -10,6 +10,7 @@ import Data.Text (Text)
 import qualified Data.Text.IO as TIO
 import System.CPUTime (getCPUTime)
 
+-- | Capabilities the interpreter needs from the outside world.
 data Host = Host
   { hostPrint :: Text -> IO ()
   , hostClock :: IO Double
@@ -24,7 +25,7 @@ defaultHost =
         pure (fromIntegral picoseconds / 1e12)
     }
 
--- | Append printed lines into an 'IORef' (no trailing newlines stored).
+-- | Append printed lines into an 'IORef' buffer (no trailing newlines stored).
 capturingHost :: IORef [Text] -> Host
 capturingHost buffer =
   defaultHost

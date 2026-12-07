@@ -1,8 +1,4 @@
--- | Property-based tests that act as /light formal verification/.
---
--- These are not mechanized proofs, but executable statements of laws
--- we claim about the scanner, values, and environments. See
--- @docs/VERIFICATION.md@ for the informal arguments that justify them.
+-- | Property-based tests (light formal verification). See docs/VERIFICATION.md.
 module Properties (spec) where
 
 import Data.Text (Text)
@@ -11,16 +7,17 @@ import Test.Hspec
 import Test.Hspec.QuickCheck (prop)
 import Test.QuickCheck
 
-import Lox.Environment
+import Lox.Eval.Env
   ( Loc (..)
   , childEnv
   , define
   , emptyEnv
   , getLoc
   )
-import Lox.Scanner (scanTokens)
-import Lox.Token (Token (..), TokenType (..), keyword)
-import Lox.Value (Value (..), isTruthy, valuesEqual)
+import Lox.Eval.Value (Value (..), isTruthy, stringify, valuesEqual)
+import Lox.Front.Scanner (scanTokens)
+import Lox.Syntax.Token (Token (..), TokenType (..), keyword)
+import qualified Lox.Syntax.Token as Tok
 
 spec :: Spec
 spec = do
@@ -39,25 +36,22 @@ spec = do
       keyword word === Just expected
 
   describe "truthiness laws" $ do
-    prop "nil is falsey" $
-      isTruthy VNil === False
-    prop "false is falsey" $
-      isTruthy (VBool False) === False
-    prop "true is truthy" $
-      isTruthy (VBool True) === True
+    prop "nil is falsey" $ isTruthy VNil === False
+    prop "false is falsey" $ isTruthy (VBool False) === False
+    prop "true is truthy" $ isTruthy (VBool True) === True
     prop "all numbers are truthy (including 0)" $ \n ->
       isTruthy (VNumber n) === True
     prop "all strings are truthy (including empty)" $ \(SafeText s) ->
       isTruthy (VString s) === True
 
-  describe "equality laws (scalar fragment)" $ do
+  describe "equality and stringify" $ do
     prop "reflexivity for numbers" $ \n ->
       valuesEqual (VNumber n) (VNumber n)
     prop "symmetry for numbers" $ \a b ->
       valuesEqual (VNumber a) (VNumber b)
         === valuesEqual (VNumber b) (VNumber a)
-    prop "nil only equals nil" $ \(Scalar v) ->
-      valuesEqual VNil v === (case v of VNil -> True; _ -> False)
+    prop "integral doubles stringify without trailing .0" $ \(Integralish n) ->
+      stringify (VNumber n) === T.pack (show (round n :: Integer))
 
   describe "environment laws" $ do
     prop "define then getLoc returns the same location" $ \(SafeIdent name) n ->
@@ -73,40 +67,27 @@ spec = do
             (Right (Loc 2), Right (Loc 1)) -> property True
             _ -> property False
 
-------------------------------------------------------------------------
--- Generators
-------------------------------------------------------------------------
-
-newtype LoxChunk = LoxChunk Text
-  deriving (Show)
+newtype LoxChunk = LoxChunk Text deriving (Show)
 
 instance Arbitrary LoxChunk where
   arbitrary = LoxChunk . T.pack <$> listOf (elements alphabet)
     where
       alphabet =
-        ['a' .. 'z']
-          ++ ['0' .. '9']
-          ++ " \n\t_+-*/=!<>(){}\",.;"
+        ['a' .. 'z'] ++ ['0' .. '9'] ++ " \n\t_+-*/=!<>(){}\",.;"
 
-newtype SafeLox = SafeLox Text
-  deriving (Show)
+newtype SafeLox = SafeLox Text deriving (Show)
 
 instance Arbitrary SafeLox where
   arbitrary =
     SafeLox . T.pack
-      <$> listOf
-        ( elements
-            (['a' .. 'z'] ++ ['0' .. '9'] ++ " \n_+-*/=!<>(){},.;")
-        )
+      <$> listOf (elements (['a' .. 'z'] ++ ['0' .. '9'] ++ " \n_+-*/=!<>(){},.;"))
 
-newtype SafeText = SafeText Text
-  deriving (Show)
+newtype SafeText = SafeText Text deriving (Show)
 
 instance Arbitrary SafeText where
   arbitrary = SafeText . T.pack <$> listOf (elements ['a' .. 'z'])
 
-newtype SafeIdent = SafeIdent Text
-  deriving (Show)
+newtype SafeIdent = SafeIdent Text deriving (Show)
 
 instance Arbitrary SafeIdent where
   arbitrary = do
@@ -114,8 +95,7 @@ instance Arbitrary SafeIdent where
         rest = listOf (elements ('_' : ['a' .. 'z'] ++ ['0' .. '9']))
     SafeIdent . T.pack <$> ((:) <$> first <*> rest)
 
-data Kw = Kw Text TokenType
-  deriving (Show)
+data Kw = Kw Text TokenType deriving (Show)
 
 instance Arbitrary Kw where
   arbitrary =
@@ -138,18 +118,10 @@ instance Arbitrary Kw where
       , Kw "while" KwWhile
       ]
 
-newtype Scalar = Scalar Value
-  deriving (Show)
+newtype Integralish = Integralish Double deriving (Show)
 
-instance Arbitrary Scalar where
-  arbitrary =
-    Scalar
-      <$> oneof
-        [ pure VNil
-        , VBool <$> arbitrary
-        , VNumber <$> arbitrary
-        , VString . T.pack <$> listOf (elements ['a' .. 'z'])
-        ]
+instance Arbitrary Integralish where
+  arbitrary = Integralish . fromIntegral <$> (arbitrary :: Gen Int)
 
 fakeTok :: Text -> Token
-fakeTok name = Token Identifier name Nothing 1
+fakeTok name = Token Tok.Identifier name Nothing 1

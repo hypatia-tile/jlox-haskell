@@ -1,5 +1,5 @@
 -- | Unified heap for variables and instance records (compromise C1).
-module Lox.Store
+module Lox.Eval.Store
   ( Store (..)
   , HeapCell (..)
   , InstanceRecord (..)
@@ -14,8 +14,8 @@ import qualified Data.IntMap.Strict as IntMap
 import Data.Map.Strict (Map)
 import Data.Text (Text)
 
-import Lox.Environment (Loc (..))
-import Lox.Value (LoxClass, Value)
+import Lox.Eval.Env (Loc (..))
+import Lox.Eval.Value (LoxClass, Value)
 
 -- | Everything live on the heap is a 'HeapCell'.
 data HeapCell

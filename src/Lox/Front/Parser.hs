@@ -1,5 +1,5 @@
 -- | Recursive-descent parser. Stops at EOF like jlox (no consume-Eof).
-module Lox.Parser
+module Lox.Front.Parser
   ( parse
   ) where
 
@@ -9,17 +9,16 @@ import Control.Monad.State (StateT, evalStateT, get, gets, modify, put)
 import Data.Text (Text)
 
 import Lox.Error (ParseError (..))
-import Lox.Ast
+import Lox.Syntax.Expr
   ( BinaryOp (..)
   , Expr (..)
   , ExprId (..)
   , LiteralValue (..)
   , LogicalOp (..)
-  , Method (..)
-  , Stmt (..)
   , UnaryOp (..)
   )
-import Lox.Token
+import Lox.Syntax.Stmt (Method (..), Stmt (..))
+import Lox.Syntax.Token
   ( Literal (..)
   , Token (..)
   , TokenType (..)
@@ -404,7 +403,7 @@ primary = do
               if mNum
                 then do
                   tok <- previous
-                  case literal tok of
+                  case tokenLiteral tok of
                     Just (LitNumber d) -> pure (Literal (LitNum d))
                     _ -> throwError (ParseError tok "Corrupt number token.")
                 else do
@@ -412,7 +411,7 @@ primary = do
                   if mStr
                     then do
                       tok <- previous
-                      case literal tok of
+                      case tokenLiteral tok of
                         Just (LitString s) -> pure (Literal (LitStr s))
                         _ -> throwError (ParseError tok "Corrupt string token.")
                     else do

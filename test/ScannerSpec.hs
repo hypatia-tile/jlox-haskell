@@ -4,8 +4,8 @@ import Data.Text (Text)
 import Test.Hspec
 
 import Lox.Error (ScanError)
-import Lox.Scanner (scanTokens)
-import Lox.Token (Literal (..), Token (..), TokenType (..))
+import Lox.Front.Scanner (scanTokens)
+import Lox.Syntax.Token (Literal (..), Token (..), TokenType (..))
 
 spec :: Spec
 spec = do
@@ -19,8 +19,8 @@ spec = do
       Left err -> expectationFailure (show err)
       Right toks -> do
         map tokenType toks `shouldBe` [StringLit, NumberLit, TokEof]
-        literal (toks !! 0) `shouldBe` Just (LitString "hi")
-        literal (toks !! 1) `shouldBe` Just (LitNumber 12.5)
+        tokenLiteral (toks !! 0) `shouldBe` Just (LitString "hi")
+        tokenLiteral (toks !! 1) `shouldBe` Just (LitNumber 12.5)
 
   it "reports unterminated strings" $ do
     scanTokens "\"no end" `shouldSatisfy` isLeft
