@@ -1,8 +1,4 @@
--- | Recursive-descent parser for Lox.
---
--- Mirrors Chapters 6 and 8–12 of Crafting Interpreters. Parser state is
--- an explicit record threaded through a State + Except stack rather than
--- a Java class with mutable fields.
+-- | Recursive-descent parser. Stops at EOF like jlox (no consume-Eof).
 module Lox.Parser
   ( parse
   ) where
@@ -12,17 +8,22 @@ import Control.Monad.Except (Except, runExcept, throwError)
 import Control.Monad.State (StateT, evalStateT, get, gets, modify, put)
 import Data.Text (Text)
 
+import Lox.Error (ParseError (..))
 import Lox.Ast
   ( BinaryOp (..)
   , Expr (..)
   , ExprId (..)
   , LiteralValue (..)
   , LogicalOp (..)
+  , Method (..)
   , Stmt (..)
   , UnaryOp (..)
   )
-import Lox.Error (ParseError (..))
-import Lox.Token (Literal (..), Token (..), TokenType (..))
+import Lox.Token
+  ( Literal (..)
+  , Token (..)
+  , TokenType (..)
+  )
 
 data ParserState = ParserState
   { psTokens :: [Token]
@@ -32,13 +33,9 @@ data ParserState = ParserState
 
 type Parser a = StateT ParserState (Except ParseError) a
 
--- | Parse a token stream into a list of statements.
 parse :: [Token] -> Either ParseError [Stmt]
 parse tokens =
-  runExcept (evalStateT parseProgram (ParserState tokens 0 0))
-
-parseProgram :: Parser [Stmt]
-parseProgram = manyDeclarations
+  runExcept (evalStateT manyDeclarations (ParserState tokens 0 0))
 
 manyDeclarations :: Parser [Stmt]
 manyDeclarations = go []
@@ -51,10 +48,6 @@ manyDeclarations = go []
           stmt <- declaration
           go (stmt : acc)
 
-------------------------------------------------------------------------
--- Declarations
-------------------------------------------------------------------------
-
 declaration :: Parser Stmt
 declaration = do
   matchedClass <- matchOne KwClass
@@ -63,12 +56,10 @@ declaration = do
     else do
       matchedFun <- matchOne KwFun
       if matchedFun
-        then function "function"
+        then functionDecl
         else do
           matchedVar <- matchOne KwVar
-          if matchedVar
-            then varDeclaration
-            else statement
+          if matchedVar then varDeclaration else statement
 
 classDeclaration :: Parser Stmt
 classDeclaration = do
@@ -94,16 +85,26 @@ classDeclaration = do
           if closing || done
             then pure (reverse acc)
             else do
-              m <- function "method"
+              m <- parseMethod
               go (m : acc)
 
-function :: Text -> Parser Stmt
-function kind = do
-  name <- consume Identifier ("Expect " <> kind <> " name.")
-  _ <- consume LeftParen ("Expect '(' after " <> kind <> " name.")
+parseMethod :: Parser Method
+parseMethod = do
+  name <- consume Identifier "Expect method name."
+  _ <- consume LeftParen "Expect '(' after method name."
   params <- parameters
   _ <- consume RightParen "Expect ')' after parameters."
-  _ <- consume LeftBrace ("Expect '{' before " <> kind <> " body.")
+  _ <- consume LeftBrace "Expect '{' before method body."
+  body <- blockBody
+  pure (Method name params body)
+
+functionDecl :: Parser Stmt
+functionDecl = do
+  name <- consume Identifier "Expect function name."
+  _ <- consume LeftParen "Expect '(' after function name."
+  params <- parameters
+  _ <- consume RightParen "Expect ')' after parameters."
+  _ <- consume LeftBrace "Expect '{' before function body."
   body <- blockBody
   pure (Function name params body)
 
@@ -112,7 +113,7 @@ parameters = do
   empty <- check RightParen
   if empty
     then pure []
-    else go [] 0
+    else go [] (0 :: Int)
   where
     go acc count = do
       when (count >= 255) $ do
@@ -131,10 +132,6 @@ varDeclaration = do
     if hasInit then Just <$> expression else pure Nothing
   _ <- consume Semicolon "Expect ';' after variable declaration."
   pure (Var name initializer)
-
-------------------------------------------------------------------------
--- Statements
-------------------------------------------------------------------------
 
 statement :: Parser Stmt
 statement = do
@@ -178,9 +175,7 @@ forStatement = do
   condition <- do
     mSemi <- check Semicolon
     if mSemi
-      then do
-        i <- freshId
-        pure (Literal i (LitBool True))
+      then pure (Literal (LitBool True))
       else expression
   _ <- consume Semicolon "Expect ';' after loop condition."
   increment <- do
@@ -250,10 +245,6 @@ blockBody = go []
           stmt <- declaration
           go (stmt : acc)
 
-------------------------------------------------------------------------
--- Expressions (Pratt / precedence climbing via layered functions)
-------------------------------------------------------------------------
-
 expression :: Parser Expr
 expression = assignment
 
@@ -270,40 +261,28 @@ assignment = do
         Variable _ name -> do
           i <- freshId
           pure (Assign i name value)
-        Get _ object name -> do
-          i <- freshId
-          pure (Set i object name value)
+        Get object name -> pure (Set object name value)
         _ -> throwError (ParseError equals "Invalid assignment target.")
 
 orExpr :: Parser Expr
-orExpr = do
-  left <- andExpr
-  go left
-  where
-    go left = do
-      m <- matchOne KwOr
-      if not m
-        then pure left
-        else do
-          op <- previous
-          right <- andExpr
-          i <- freshId
-          go (Logical i LOr left op right)
+orExpr = logicalChain andExpr KwOr LOr
 
 andExpr :: Parser Expr
-andExpr = do
-  left <- equality
+andExpr = logicalChain equality KwAnd LAnd
+
+logicalChain :: Parser Expr -> TokenType -> LogicalOp -> Parser Expr
+logicalChain next ty op = do
+  left <- next
   go left
   where
     go left = do
-      m <- matchOne KwAnd
+      m <- matchOne ty
       if not m
         then pure left
         else do
-          op <- previous
-          right <- equality
-          i <- freshId
-          go (Logical i LAnd left op right)
+          opTok <- previous
+          right <- next
+          go (Logical op left opTok right)
 
 equality :: Parser Expr
 equality = binaryPred comparison [BangEqual, EqualEqual] mapEq
@@ -352,8 +331,7 @@ binaryPred next ops toOp = do
         else do
           opTok <- previous
           right <- next
-          i <- freshId
-          go (Binary i (toOp (tokenType opTok)) left opTok right)
+          go (Binary (toOp (tokenType opTok)) left opTok right)
 
 unary :: Parser Expr
 unary = do
@@ -362,16 +340,14 @@ unary = do
     then do
       op <- previous
       right <- unary
-      i <- freshId
-      pure (Unary i UNot op right)
+      pure (Unary UNot op right)
     else do
       mMinus <- matchOne Minus
       if mMinus
         then do
           op <- previous
           right <- unary
-          i <- freshId
-          pure (Unary i UMinus op right)
+          pure (Unary UMinus op right)
         else call
 
 call :: Parser Expr
@@ -385,15 +361,13 @@ call = do
         then do
           args <- arguments
           paren <- consume RightParen "Expect ')' after arguments."
-          i <- freshId
-          go (Call i expr paren args)
+          go (Call expr paren args)
         else do
           mDot <- matchOne Dot
           if mDot
             then do
               name <- consume Identifier "Expect property name after '.'."
-              i <- freshId
-              go (Get i expr name)
+              go (Get expr name)
             else pure expr
 
 arguments :: Parser [Expr]
@@ -401,7 +375,7 @@ arguments = do
   empty <- check RightParen
   if empty
     then pure []
-    else go [] 0
+    else go [] (0 :: Int)
   where
     go acc count = do
       when (count >= 255) $ do
@@ -416,22 +390,22 @@ primary :: Parser Expr
 primary = do
   mFalse <- matchOne KwFalse
   if mFalse
-    then lit (LitBool False)
+    then pure (Literal (LitBool False))
     else do
       mTrue <- matchOne KwTrue
       if mTrue
-        then lit (LitBool True)
+        then pure (Literal (LitBool True))
         else do
           mNil <- matchOne KwNil
           if mNil
-            then lit LitNil
+            then pure (Literal LitNil)
             else do
               mNum <- matchOne NumberLit
               if mNum
                 then do
                   tok <- previous
                   case literal tok of
-                    Just (LitNumber d) -> lit (LitNum d)
+                    Just (LitNumber d) -> pure (Literal (LitNum d))
                     _ -> throwError (ParseError tok "Corrupt number token.")
                 else do
                   mStr <- matchOne StringLit
@@ -439,7 +413,7 @@ primary = do
                     then do
                       tok <- previous
                       case literal tok of
-                        Just (LitString s) -> lit (LitStr s)
+                        Just (LitString s) -> pure (Literal (LitStr s))
                         _ -> throwError (ParseError tok "Corrupt string token.")
                     else do
                       mSuper <- matchOne KwSuper
@@ -474,24 +448,11 @@ primary = do
                                         consume
                                           RightParen
                                           "Expect ')' after expression."
-                                      i <- freshId
-                                      pure (Grouping i expr)
+                                      pure (Grouping expr)
                                     else do
                                       tok <- peek
                                       throwError
-                                        ( ParseError
-                                            tok
-                                            "Expect expression."
-                                        )
-
-lit :: LiteralValue -> Parser Expr
-lit v = do
-  i <- freshId
-  pure (Literal i v)
-
-------------------------------------------------------------------------
--- Token helpers
-------------------------------------------------------------------------
+                                        (ParseError tok "Expect expression.")
 
 freshId :: Parser ExprId
 freshId = do

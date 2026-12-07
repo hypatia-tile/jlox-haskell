@@ -32,9 +32,10 @@ import Lox.Ast
   , ExprId
   , LiteralValue (..)
   , LogicalOp (..)
+  , Method (..)
   , Stmt (..)
   , UnaryOp (..)
-  , exprId
+  , resolvableId
   )
 import Lox.Environment
   ( Env (..)
@@ -172,7 +173,7 @@ defineClass
   :: Env
   -> Token
   -> Maybe Expr
-  -> [Stmt]
+  -> [Method]
   -> Interp Env
 defineClass env name superclassExpr methods = do
   superClass <- case superclassExpr of
@@ -198,8 +199,16 @@ defineClass env name superclassExpr methods = do
 
   let methodMap =
         Map.fromList
-          [ (lexeme methodName, makeMethod methodClosure methodName params body)
-          | Function methodName params body <- methods
+          [ ( lexeme (methodName m)
+            , LoxFunction
+                { funName = methodName m
+                , funParams = methodParams m
+                , funBody = methodBody m
+                , funClosure = methodClosure
+                , funIsInitializer = lexeme (methodName m) == "init"
+                }
+            )
+          | m <- methods
           ]
       klass =
         LoxClass
@@ -210,16 +219,6 @@ defineClass env name superclassExpr methods = do
   writeLoc classLoc (VClass klass)
   pure envAfterName
 
-makeMethod :: Env -> Token -> [Token] -> [Stmt] -> LoxFunction
-makeMethod closure name params body =
-  LoxFunction
-    { funName = name
-    , funParams = params
-    , funBody = body
-    , funClosure = closure
-    , funIsInitializer = lexeme name == "init"
-    }
-
 executeBlock :: [Stmt] -> Env -> Interp Env
 executeBlock stmts env = foldM execute env stmts
 
@@ -229,16 +228,16 @@ executeBlock stmts env = foldM execute env stmts
 
 evaluate :: Env -> Expr -> Interp Value
 evaluate env expr = case expr of
-  Literal _ lit -> pure (literalToValue lit)
-  Grouping _ inner -> evaluate env inner
-  Unary _ op opTok right -> do
+  Literal lit -> pure (literalToValue lit)
+  Grouping inner -> evaluate env inner
+  Unary op opTok right -> do
     value <- evaluate env right
     applyUnary opTok op value
-  Binary _ op leftExpr opTok rightExpr -> do
+  Binary op leftExpr opTok rightExpr -> do
     left <- evaluate env leftExpr
     right <- evaluate env rightExpr
     applyBinary opTok op left right
-  Logical _ op leftExpr _ rightExpr -> do
+  Logical op leftExpr _ rightExpr -> do
     left <- evaluate env leftExpr
     case op of
       LOr -> if isTruthy left then pure left else evaluate env rightExpr
@@ -251,16 +250,16 @@ evaluate env expr = case expr of
     value <- evaluate env valueExpr
     assignVariable name expr env value
     pure value
-  Call _ calleeExpr paren argsExprs -> do
+  Call calleeExpr paren argsExprs -> do
     callee <- evaluate env calleeExpr
     args <- mapM (evaluate env) argsExprs
     callValue paren callee args
-  Get _ objectExpr name -> do
+  Get objectExpr name -> do
     object <- evaluate env objectExpr
     case object of
       VInstance ref -> instanceGet ref name
       _ -> throwRuntime name "Only instances have properties."
-  Set _ objectExpr name valueExpr -> do
+  Set objectExpr name valueExpr -> do
     object <- evaluate env objectExpr
     case object of
       VInstance ref -> do
@@ -274,7 +273,7 @@ evaluate env expr = case expr of
 evaluateSuper :: Env -> Expr -> Token -> Token -> Interp Value
 evaluateSuper env expr keywordTok methodTok = do
   locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
+  case resolvableId expr >>= (`Map.lookup` locals) of
     Nothing -> throwRuntime keywordTok "Unresolved super expression."
     Just distance -> do
       superVal <- getAt distance "super" env
@@ -296,14 +295,14 @@ evaluateSuper env expr keywordTok methodTok = do
 lookUpVariable :: Token -> Expr -> Env -> Interp Value
 lookUpVariable name expr env = do
   locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
+  case resolvableId expr >>= (`Map.lookup` locals) of
     Just depth -> readAt depth (lexeme name) env
     Nothing -> readGlobalOrLocal env name
 
 assignVariable :: Token -> Expr -> Env -> Value -> Interp ()
 assignVariable name expr env value = do
   locals <- gets stLocals
-  case Map.lookup (exprId expr) locals of
+  case resolvableId expr >>= (`Map.lookup` locals) of
     Just depth -> do
       loc <- liftEither (locateAt depth (lexeme name) env)
       writeLoc loc value
