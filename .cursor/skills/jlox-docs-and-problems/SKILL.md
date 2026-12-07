@@ -10,6 +10,7 @@ description: Documentation, meetings, and PROBLEMS.md journaling for jlox-haskel
 |---|---|
 | Onboarding | `docs/ONBOARDING.md` |
 | Architecture | `docs/ARCHITECTURE.md` |
+| FAQ (batch/REPL state, …) | `docs/FAQ.md` |
 | Verification laws | `docs/VERIFICATION.md` |
 | Problem journal | `docs/PROBLEMS.md` |
 | Meetings | `docs/meetings/NNN-title.md` |

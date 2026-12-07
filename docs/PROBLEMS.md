@@ -102,6 +102,23 @@ REPL prints `> ` prompts into stdout.
 **Resolution:** Explicit nested `case` with a shared `Either String` channel in
 tests.
 
+### P-011: REPL called `runSource` per line (no persistent session)
+
+**Symptom:** `runPrompt` invoked `runSource` on every line. Each call built a
+fresh interpreter session (`emptyStore` + new globals), so bindings from earlier
+prompts disappeared. That contradicted Crafting Interpreters’ jlox REPL and was
+easy to miss because batch-mode tests still passed.
+
+**Impact:** `var a = 1;` then `print a;` in the REPL reported an undefined
+variable. Source ownership of “who holds state?” was unclear.
+
+**Resolution:** Introduced explicit `Session` (globals, store, accumulated
+locals, next `ExprId`), `newSession` / `interpretInSession`, and wired the REPL
+through `newRunSession` + `runSourceInSession` with `parseFrom` for monotonic
+ids (book jlox relies on Expr object identity). Documented lifetimes in
+`docs/FAQ.md` and module headers. Added multi-chunk Hspec coverage via
+`runChunksCapturing`.
+
 ## Template for new entries
 
 ```

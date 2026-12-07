@@ -1,6 +1,21 @@
 -- | Tree-walk interpreter with injected 'Host' and unified store.
+--
+-- Runtime state ownership is intentional and mode-specific:
+--
+-- * __Batch (file) mode__ creates one 'Session', runs the whole file as a
+--   single chunk, then discards the session.
+-- * __REPL mode__ creates one 'Session' for the process and reuses it across
+--   prompts so top-level bindings, heap cells, and resolver locals survive
+--   (book jlox behavior).
+--
+-- 'sessionLocals' accumulates across prompts. 'ExprId's must be unique for the
+-- whole session (see 'Lox.Front.Parser.parseFrom'), otherwise a later prompt
+-- would overwrite depths for closures still live on the heap.
 module Lox.Eval.Interpreter
-  ( interpret,
+  ( Session (..),
+    newSession,
+    interpret,
+    interpretInSession,
     interpretCapturing,
     InterpreterResult (..),
   )
@@ -60,8 +75,21 @@ import Lox.Syntax.Expr
 import Lox.Syntax.Stmt (Method (..), Stmt (..))
 import Lox.Syntax.Token (Token (..), TokenType (Identifier))
 
+-- | Persistent runtime + resolve state for one batch run or one REPL process.
+data Session = Session
+  { sessionGlobals :: Env,
+    sessionStore :: Store,
+    -- | Accumulated resolver depths (book: Interpreter.locals Map).
+    sessionLocals :: Map ExprId Int,
+    -- | Next free 'ExprId' so REPL chunks never collide with live closures.
+    sessionNextExprId :: Int
+  }
+  deriving (Show)
+
 data InterpState = InterpState
   { stStore :: Store,
+    -- | Top-level environment; updated after each successful top-level stmt.
+    stGlobals :: Env,
     stLocals :: Map ExprId Int
   }
 
@@ -111,33 +139,95 @@ data InterpreterResult
   | RuntimeFailure RuntimeError
   deriving (Eq, Show)
 
+-- | Fresh session with an empty heap and native 'clock' installed once.
+newSession :: Host -> IO Session
+newSession host = do
+  let initial = InterpState emptyStore emptyEnv Map.empty
+  (result, st) <-
+    runStateT
+      ( runExceptT
+          ( runReaderT
+              ( unInterp $ do
+                  env <- installNatives emptyEnv
+                  modifyI (\s -> s {stGlobals = env})
+                  pure env
+              )
+              host
+          )
+      )
+      initial
+  let base localsEnv =
+        Session
+          { sessionGlobals = localsEnv,
+            sessionStore = stStore st,
+            sessionLocals = Map.empty,
+            sessionNextExprId = 0
+          }
+  pure $ case result of
+    Right env -> base env
+    -- Native install never throws; keep a usable empty session if it did.
+    Left _ -> base emptyEnv
+
+-- | One-shot batch entry: new session seeded with this file's locals.
 interpret :: Map ExprId Int -> [Stmt] -> IO InterpreterResult
-interpret locals stmts = fst <$> runWithHost defaultHost locals stmts
+interpret locals stmts = do
+  session <- newSession defaultHost
+  let session' = session {sessionLocals = locals}
+  fst <$> interpretInSession defaultHost session' stmts
+
+-- | Run statements inside an existing session (REPL reuse point).
+--
+-- Caller must already merge this chunk's resolver locals into 'sessionLocals'
+-- and advance 'sessionNextExprId' (see 'Lox.Driver.Run').
+interpretInSession ::
+  Host ->
+  Session ->
+  [Stmt] ->
+  IO (InterpreterResult, Session)
+interpretInSession host session stmts = do
+  let initial =
+        InterpState
+          { stStore = sessionStore session,
+            stGlobals = sessionGlobals session,
+            stLocals = sessionLocals session
+          }
+  (result, st) <-
+    runStateT
+      (runExceptT (runReaderT (unInterp (runTopLevel stmts)) host))
+      initial
+  let session' =
+        session
+          { sessionGlobals = stGlobals st,
+            sessionStore = stStore st
+          }
+  pure $ case result of
+    Left (ExRuntime err) -> (RuntimeFailure err, session')
+    Left (ExReturn _) -> (Ok, session')
+    Right () -> (Ok, session')
 
 -- | Run a program and return printed lines (no stdout redirection).
 interpretCapturing :: Map ExprId Int -> [Stmt] -> IO (InterpreterResult, [Text])
 interpretCapturing locals stmts = do
   buf <- newIORef []
-  (result, _) <- runWithHost (capturingHost buf) locals stmts
+  let host = capturingHost buf
+  session <- newSession host
+  let session' = session {sessionLocals = locals}
+  (result, _) <- interpretInSession host session' stmts
   linesOut <- readIORef buf
   pure (result, linesOut)
 
-runWithHost ::
-  Host -> Map ExprId Int -> [Stmt] -> IO (InterpreterResult, InterpState)
-runWithHost host locals stmts = do
-  let initial = InterpState emptyStore locals
-  (result, st) <-
-    runStateT (runExceptT (runReaderT (unInterp (bootAndRun stmts)) host)) initial
-  pure $ case result of
-    Left (ExRuntime err) -> (RuntimeFailure err, st)
-    Left (ExReturn _) -> (Ok, st)
-    Right () -> (Ok, st)
-
-bootAndRun :: [Stmt] -> Interp ()
-bootAndRun stmts = do
-  globals <- installNatives emptyEnv
-  _ <- executeBlock stmts globals
+-- | Execute top-level statements, publishing each new global env into state
+-- so a later runtime error still keeps earlier bindings in the 'Session'.
+runTopLevel :: [Stmt] -> Interp ()
+runTopLevel stmts = do
+  env0 <- getsI stGlobals
+  _ <- foldM step env0 stmts
   pure ()
+  where
+    step env stmt = do
+      env' <- execute env stmt
+      modifyI (\s -> s {stGlobals = env'})
+      pure env'
 
 installNatives :: Env -> Interp Env
 installNatives env = do

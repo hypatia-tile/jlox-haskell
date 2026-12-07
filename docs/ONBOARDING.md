@@ -82,7 +82,7 @@ Cabal refresher: [cabal build / run / test](https://cabal.readthedocs.io/en/stab
 | `src/Lox/…` | Library (syntax, front end, evaluator, driver) |
 | `app/Main.hs` | CLI / REPL |
 | `test/` | [Hspec](https://hspec.github.io/) examples + [QuickCheck](https://hackage.haskell.org/package/QuickCheck) laws |
-| `docs/` | Plan, architecture, problems, verification |
+| `docs/` | Plan, architecture, FAQ, problems, verification |
 | `.cursor/skills/` | Agent/reproducible workflow skills for this repo |
 
 Canonical pipeline (same as the book):
@@ -90,6 +90,9 @@ Canonical pipeline (same as the book):
 ```
 source → Scanner → Parser → Resolver → Interpreter → print / effects
 ```
+
+Batch vs REPL **session** lifetimes (globals + heap): see
+[FAQ.md](FAQ.md) and the comments in `app/Main.hs`.
 
 Exact module paths may move between the beginner tag and rewrite branches;
 start from `Lox.Driver.Run` / `Lox.Run` and follow imports.

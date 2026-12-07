@@ -1,12 +1,16 @@
 -- | Recursive-descent parser. Stops at EOF like jlox (no consume-Eof).
+--
+-- 'parseFrom' takes a starting 'ExprId' counter so a long-lived REPL 'Session'
+-- can allocate unique ids across prompts (book jlox uses object identity).
 module Lox.Front.Parser
   ( parse,
+    parseFrom,
   )
 where
 
 import Control.Monad (when)
 import Control.Monad.Except (Except, runExcept, throwError)
-import Control.Monad.State (StateT, evalStateT, get, gets, modify, put)
+import Control.Monad.State (StateT, get, gets, modify, put, runStateT)
 import Data.Text (Text)
 import Lox.Error (ParseError (..))
 import Lox.Syntax.Expr
@@ -33,8 +37,14 @@ data ParserState = ParserState
 type Parser a = StateT ParserState (Except ParseError) a
 
 parse :: [Token] -> Either ParseError [Stmt]
-parse tokens =
-  runExcept (evalStateT manyDeclarations (ParserState tokens 0 0))
+parse tokens = fst <$> parseFrom 0 tokens
+
+-- | Parse and return the next free 'ExprId' seed for the following chunk.
+parseFrom :: Int -> [Token] -> Either ParseError ([Stmt], Int)
+parseFrom startId tokens =
+  case runExcept (runStateT manyDeclarations (ParserState tokens 0 startId)) of
+    Left err -> Left err
+    Right (stmts, st) -> Right (stmts, psNextId st)
 
 manyDeclarations :: Parser [Stmt]
 manyDeclarations = go []
