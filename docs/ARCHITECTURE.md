@@ -23,6 +23,19 @@ Haskell uses **pattern matching on algebraic data types** instead.
 `Lox.Driver.Run` orchestrates the pipeline. Tests call `runSourceCapturing`
 so they never redirect stdout.
 
+## Batch vs REPL state
+
+Both modes evaluate inside a `Session` (globals, heap, accumulated resolver
+locals, next `ExprId`). The difference is lifetime, not a second state machine:
+
+| Mode | Entry | Session lifetime |
+|---|---|---|
+| Batch | `runSource` | Created for one file, discarded |
+| REPL | `newRunSession` + `runSourceInSession` | One per process; reused each prompt |
+
+REPL chunks must allocate monotonic `ExprId`s (`parseFrom`) and union locals into
+the session so closures from earlier prompts keep correct depths. See [FAQ.md](FAQ.md).
+
 ## Module layout (rewrite)
 
 ```

@@ -46,6 +46,7 @@ Start here if you are new to Haskell or this repo:
 
 * [docs/ONBOARDING.md](docs/ONBOARDING.md) — beginner path (with reference links)  
 * [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the pieces fit  
+* [docs/FAQ.md](docs/FAQ.md) — batch vs REPL state and related questions  
 * [docs/PLAN.md](docs/PLAN.md) — build plan  
 * [docs/VERIFICATION.md](docs/VERIFICATION.md) — property laws  
 * [docs/PROBLEMS.md](docs/PROBLEMS.md) — issues found while building  
